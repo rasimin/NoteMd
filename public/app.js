@@ -59,6 +59,7 @@
     zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
     chart: '<path d="M3 3v18h18"/><path d="M7 16v-3"/><path d="M12 16V8"/><path d="M17 16v-6"/>',
     bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
     move: '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>',
   };
   const icon = (name, cls = '') =>
@@ -107,6 +108,7 @@
   const bookmarkSet = new Set();
   const isBookmarked = (p) => bookmarkSet.has(p);
   let sidebarBookmarkMode = store.get('sidebarBookmarkMode', '0') === '1';
+  let sidebarRecentMode = !sidebarBookmarkMode && store.get('sidebarRecentMode', '0') === '1';
 
   const el = {
     sidebar: $('#sidebar'),
@@ -465,9 +467,64 @@
     }
   }
 
+  function getRecentNotes({ limit = 20, from = '', to = '' } = {}) {
+    const files = [];
+    for (const n of nodeIndex.values()) {
+      if (n && n.type === 'file') files.push(n);
+    }
+    files.sort((a, b) => (Number(b.mtime) || 0) - (Number(a.mtime) || 0) || String(a.path).localeCompare(String(b.path)));
+    if (from || to) {
+      const fromMs = from ? new Date(`${from}T00:00:00`).getTime() : -Infinity;
+      const toMs = to ? new Date(`${to}T23:59:59.999`).getTime() : Infinity;
+      return files.filter((n) => {
+        const t = Number(n.mtime) || 0;
+        return t >= fromMs && t <= toMs;
+      });
+    }
+    return files.slice(0, limit);
+  }
+
+  function renderRecentTree(animate = false) {
+    const recent = getRecentNotes({ limit: 20 });
+    const q = treeFilter;
+    const filtered = q
+      ? recent.filter((it) => String(it.title || it.name || '').toLowerCase().includes(q) || String(it.path || '').toLowerCase().includes(q))
+      : recent;
+    if (!filtered.length) {
+      el.tree.innerHTML = recent.length
+        ? '<div class="empty">Tidak ada catatan yang cocok.</div>'
+        : '<div class="empty">Belum ada catatan.</div>';
+      return;
+    }
+    el.tree.innerHTML = filtered
+      .map((it) => {
+        const p = esc(it.path);
+        const active = it.path === currentPath ? ' active' : '';
+        const folder = it.path.includes('/') ? it.path.slice(0, it.path.lastIndexOf('/')) : 'Akar catatan';
+        const sub = it.mtime ? `${folder} · ${fmt(it.mtime)}` : folder;
+        return `<div class="tree-row" draggable="false" data-type="file" data-path="${p}"><a class="tree-item tree-file tree-bm-item${active}" href="${hashFor(it.path)}" title="${p}" draggable="false">${icon('clock', 'tree-recent-icon')}<span class="tree-bm-text"><span class="label">${esc(it.title || it.name || it.path)}</span><span class="tree-bm-path">${esc(sub)}</span></span></a>${rowActions(it)}</div>`;
+      })
+      .join('');
+    if (animate && window.gsap) {
+      const animRows = [...el.tree.querySelectorAll('.tree-row')].slice(0, 35);
+      if (animRows.length) {
+        gsap.killTweensOf(animRows);
+        gsap.fromTo(
+          animRows,
+          { opacity: 0, x: -8, y: 3 },
+          { opacity: 1, x: 0, y: 0, duration: 0.22, stagger: 0.014, ease: 'power2.out', clearProps: 'opacity,transform' }
+        );
+      }
+    }
+  }
+
   function renderTree(animate = false) {
     if (sidebarBookmarkMode) {
       renderBookmarkTree(animate);
+      return;
+    }
+    if (sidebarRecentMode) {
+      renderRecentTree(animate);
       return;
     }
     if (!rootNode) return;
@@ -806,8 +863,8 @@
 
   // ---------- Routing ----------
   const WORD_EXT = /\.docx?$/i;
-  const TEXT_CODE_EXT = /\.(txt|log|sql|csv|tsv|json|xml|html|htm|css|scss|less|js|mjs|cjs|jsx|ts|mts|cts|tsx|py|cs|java|go|php|rb|rs|c|h|cpp|hpp|sh|bash|ps1|bat|cmd|yaml|yml|toml|ini|conf|env|properties|md|diff|patch|http)$/i;
-  const VIEWABLE = /\.(pdf|docx?|txt|log|sql|csv|tsv|json|xml|html|htm|css|scss|less|js|mjs|cjs|jsx|ts|mts|cts|tsx|py|cs|java|go|php|rb|rs|c|h|cpp|hpp|sh|bash|ps1|bat|cmd|yaml|yml|toml|ini|conf|env|properties|md|diff|patch|http)$/i;
+  const TEXT_CODE_EXT = /\.(txt|log|sql|csv|tsv|json|xml|rdl|rdlc|html|htm|css|scss|less|js|mjs|cjs|jsx|ts|mts|cts|tsx|py|cs|java|go|php|rb|rs|c|h|cpp|hpp|sh|bash|ps1|bat|cmd|yaml|yml|toml|ini|conf|env|properties|md|diff|patch|http)$/i;
+  const VIEWABLE = /\.(pdf|docx?|txt|log|sql|csv|tsv|json|xml|rdl|rdlc|html|htm|css|scss|less|js|mjs|cjs|jsx|ts|mts|cts|tsx|py|cs|java|go|php|rb|rs|c|h|cpp|hpp|sh|bash|ps1|bat|cmd|yaml|yml|toml|ini|conf|env|properties|md|diff|patch|http)$/i;
   const VIEW_PREFIX = '~lihat/';
   const DRAFT_PATH = '~tulis'; // Live Preview Markdown (draf tanpa file)
   const hashFor = (p) => '#/' + p.split('/').filter(Boolean).map(encodeURIComponent).join('/');
@@ -885,6 +942,10 @@
     }
     if (currentPath === '_bookmarks') {
       await renderBookmarksPage();
+      return;
+    }
+    if (currentPath === '_recent') {
+      await renderRecentPage();
       return;
     }
     if (currentPath === '_trash') {
@@ -1026,6 +1087,10 @@
     }
     if (currentPath === '_bookmarks') {
       el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Bookmark</span>`;
+      return;
+    }
+    if (currentPath === '_recent') {
+      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Recent Updated</span>`;
       return;
     }
     const parts = currentPath ? currentPath.split('/') : [];
@@ -2155,7 +2220,7 @@
     const copyLinkBtnHtml = `<div class="menu-wrap link-pop-wrap"><div class="link-btn-group"><button type="button" class="pub-ind-pill" id="link-pub-ind" hidden title="Halaman ini dipublish ke publik (tanpa login). Klik untuk kelola."><span class="pub-ind-dot"></span><span>Publik</span></button><button type="button" class="btn btn-ghost btn-icon btn-sm" id="copy-link-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Bagikan / salin link catatan" title="Bagikan / salin link catatan">${icon('link')}</button></div><div class="link-pop" id="link-pop" role="dialog" aria-label="Bagikan link catatan" hidden></div></div>`;
     const renameMenuHtml = ro ? '' : `<button type="button" role="menuitem" class="with-icon" id="rename-btn">${icon('pencil')}<span>Ganti nama file</span></button><button type="button" role="menuitem" class="with-icon" id="move-btn">${icon('move')}<span>Pindahkan</span></button><div class="menu-sep"></div>`;
     const deleteMenuHtml = ro ? '' : `<div class="menu-sep"></div><button type="button" role="menuitem" class="with-icon danger" id="delete-btn">${icon('trash')}<span>Hapus</span></button>`;
-    el.content.innerHTML = `<article class="note-view"><div class="note-meta">${badgesFor(node.path, data.lingkungan)}<span class="muted">Dibuat ${esc(fmt(data.created ?? data.mtime))}</span><span class="muted">·</span><span class="muted">Diubah ${esc(fmt(data.modified ?? data.mtime))}</span>${data.hasMeta ? '' : '<span class="badge badge-outline" title="File ini belum punya dibuat/diubah di bagian atas. Tanggal diambil dari file.">Tanpa metadata</span>'}<span class="spacer"></span><div class="note-actions">${bmBtnHtml}${copyLinkBtnHtml}${editBtnHtml}<button type="button" class="btn btn-ghost btn-icon btn-sm" id="history-btn" aria-label="Riwayat">${icon('history')}</button><div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi catatan" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" id="copy-link-menu-btn">${icon('link')}<span>Salin link</span></button><div class="menu-sep"></div>${renameMenuHtml}<div class="menu-label">Ekspor</div><button type="button" role="menuitem" class="with-icon" data-export="md">${icon('download')}<span>Markdown</span><small>.md</small></button><button type="button" role="menuitem" class="with-icon" data-export="html">${icon('download')}<span>HTML</span><small>.html</small></button><button type="button" role="menuitem" class="with-icon" data-export="pdf">${icon('download')}<span>PDF</span><small>.pdf</small></button><button type="button" role="menuitem" class="with-icon" data-export="docx">${icon('download')}<span>Word</span><small>.docx</small></button>${deleteMenuHtml}</div></div></div></div>${summaryHtml(data)}${tagsHtml(data.tag)}<div class="prose" id="prose">${data.html}</div></article>`;
+    el.content.innerHTML = `<article class="note-view"><div class="note-meta">${badgesFor(node.path, data.lingkungan)}<span class="muted">Dibuat ${esc(fmt(data.created ?? data.mtime))}</span><span class="muted">·</span><span class="muted">Diubah ${esc(fmt(data.modified ?? data.mtime))}</span>${data.hasMeta ? '' : '<span class="badge badge-outline" title="File ini belum punya dibuat/diubah di bagian atas. Tanggal diambil dari file.">Tanpa metadata</span>'}<span class="spacer"></span><div class="note-actions">${bmBtnHtml}${copyLinkBtnHtml}${editBtnHtml}<div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi catatan" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" id="copy-link-menu-btn">${icon('link')}<span>Salin link</span></button><button type="button" role="menuitem" class="with-icon" id="history-btn">${icon('history')}<span>Riwayat</span></button><div class="menu-sep"></div>${renameMenuHtml}<div class="menu-label">Ekspor</div><button type="button" role="menuitem" class="with-icon" data-export="md">${icon('download')}<span>Markdown</span><small>.md</small></button><button type="button" role="menuitem" class="with-icon" data-export="html">${icon('download')}<span>HTML</span><small>.html</small></button><button type="button" role="menuitem" class="with-icon" data-export="pdf">${icon('download')}<span>PDF</span><small>.pdf</small></button><button type="button" role="menuitem" class="with-icon" data-export="docx">${icon('download')}<span>Word</span><small>.docx</small></button>${deleteMenuHtml}</div></div></div></div>${summaryHtml(data)}${tagsHtml(data.tag)}<div class="prose" id="prose">${data.html}</div></article>`;
     if (window.gsap) {
       gsap.fromTo('#content > article', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out' });
     }
@@ -5280,6 +5345,7 @@
   })();
 
   // Filter nama file & folder di sidebar
+  const treeRecentBtn = $('#tree-recent-btn');
   const treeBookmarkBtn = $('#tree-bookmark-btn');
   const treeFilterBtn = $('#tree-filter-btn');
   const treeToolbarLabel = $('#tree-toolbar-label');
@@ -5287,10 +5353,24 @@
   const treeFilterBar = $('#tree-filter-bar');
   const treeFilterInput = $('#tree-filter-input');
   const treeFilterClose = $('#tree-filter-close');
+  if (treeRecentBtn) {
+    treeRecentBtn.innerHTML = icon('clock');
+    treeRecentBtn.addEventListener('click', () => {
+      sidebarRecentMode = !sidebarRecentMode;
+      if (sidebarRecentMode) sidebarBookmarkMode = false;
+      store.set('sidebarRecentMode', sidebarRecentMode ? '1' : '0');
+      store.set('sidebarBookmarkMode', sidebarBookmarkMode ? '1' : '0');
+      syncBookmarkUi();
+      renderTree(true);
+      updateTreeActive();
+    });
+  }
   treeBookmarkBtn.innerHTML = icon('bookmark');
   treeBookmarkBtn.addEventListener('click', () => {
     sidebarBookmarkMode = !sidebarBookmarkMode;
+    if (sidebarBookmarkMode) sidebarRecentMode = false;
     store.set('sidebarBookmarkMode', sidebarBookmarkMode ? '1' : '0');
+    store.set('sidebarRecentMode', sidebarRecentMode ? '1' : '0');
     syncBookmarkUi();
     renderTree(true);
     updateTreeActive();
@@ -5547,6 +5627,10 @@
   $('#menu-bookmarks').innerHTML = icon('bookmark') + '<span>Bookmark</span><small>favorit</small>';
   $('#menu-bookmarks').addEventListener('click', () => {
     location.hash = '#/_bookmarks';
+  });
+  $('#menu-recent').innerHTML = icon('clock') + '<span>Recent Updated</span><small>terbaru</small>';
+  $('#menu-recent').addEventListener('click', () => {
+    location.hash = '#/_recent';
   });
   $('#menu-published').innerHTML = icon('link') + '<span>Halaman Publik</span><small>daftar link</small>';
   $('#menu-published').addEventListener('click', () => {
@@ -5884,6 +5968,12 @@
 
   // ---------- Bookmark (favorit) ----------
   function syncBookmarkUi() {
+    const treeRecentBtn = $('#tree-recent-btn');
+    if (treeRecentBtn) {
+      treeRecentBtn.classList.toggle('is-active', sidebarRecentMode);
+      treeRecentBtn.setAttribute('aria-pressed', sidebarRecentMode ? 'true' : 'false');
+      treeRecentBtn.title = sidebarRecentMode ? 'Kembali ke daftar catatan' : 'Tampilkan baru diubah (20 terakhir)';
+    }
     const treeBmBtn = $('#tree-bookmark-btn');
     if (treeBmBtn) {
       treeBmBtn.classList.toggle('is-active', sidebarBookmarkMode);
@@ -5892,9 +5982,11 @@
       treeBmBtn.title = sidebarBookmarkMode ? `Kembali ke daftar catatan` : `Tampilkan bookmark${countText}`;
     }
     const labelEl = $('#tree-toolbar-label');
-    if (labelEl) labelEl.textContent = sidebarBookmarkMode ? 'Bookmark' : 'Daftar catatan';
+    if (labelEl) {
+      labelEl.textContent = sidebarBookmarkMode ? 'Bookmark' : sidebarRecentMode ? 'Recent Updated' : 'Daftar catatan';
+    }
     const collapseBtn = $('#collapse-all');
-    if (collapseBtn) collapseBtn.hidden = sidebarBookmarkMode;
+    if (collapseBtn) collapseBtn.hidden = sidebarBookmarkMode || sidebarRecentMode;
 
     const noteBtn = $('#bookmark-btn');
     if (noteBtn) {
@@ -5904,7 +5996,7 @@
       noteBtn.setAttribute('aria-label', on ? 'Hapus dari bookmark' : 'Tambah ke bookmark');
       noteBtn.title = on ? 'Sudah di-bookmark · Klik untuk hapus' : 'Tambah ke bookmark';
     }
-    if (sidebarBookmarkMode) {
+    if (sidebarBookmarkMode || sidebarRecentMode) {
       renderTree();
       updateTreeActive();
     }
@@ -6009,6 +6101,85 @@
     };
 
     renderList(true);
+  }
+
+  async function renderRecentPage() {
+    document.title = 'Recent Updated · AI Note';
+    el.content.innerHTML = `
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 class="page-title">Recent Updated</h1>
+          <p class="page-desc" id="recent-desc"></p>
+        </div>
+      </div>
+      <div class="recent-filter">
+        <label class="recent-filter-field"><span>Dari</span><input type="date" class="recent-date-input" id="recent-from" aria-label="Tanggal mulai"></label>
+        <label class="recent-filter-field"><span>Sampai</span><input type="date" class="recent-date-input" id="recent-to" aria-label="Tanggal akhir"></label>
+        <button type="button" class="btn btn-ghost btn-sm" id="recent-reset" hidden>Reset</button>
+      </div>
+      <div id="recent-list"></div>`;
+
+    const fromEl = $('#recent-from');
+    const toEl = $('#recent-to');
+    const resetEl = $('#recent-reset');
+    const descEl = $('#recent-desc');
+    const listEl = $('#recent-list');
+
+    function renderItems(animate = false) {
+      const from = fromEl.value || '';
+      const to = toEl.value || '';
+      const hasRange = !!(from || to);
+      resetEl.hidden = !hasRange;
+      const items = getRecentNotes({ limit: 20, from, to });
+      descEl.textContent = hasRange
+        ? `${items.length} catatan diubah pada rentang tanggal yang dipilih.`
+        : `${items.length} catatan terakhir yang diperbarui.`;
+
+      if (!items.length) {
+        listEl.innerHTML = hasRange
+          ? '<div class="empty"><p><strong>Tidak ada catatan pada rentang tanggal tersebut.</strong></p><p>Ubah rentang tanggal atau klik Reset untuk kembali menampilkan 20 catatan terbaru.</p></div>'
+          : '<div class="empty"><p><strong>Belum ada catatan.</strong></p></div>';
+        return;
+      }
+
+      listEl.innerHTML = `<div class="pub-list">${items
+        .map((item, idx) => {
+          const when = item.mtime ? fmt(item.mtime) : '-';
+          const preview = item.preview ? `<p class="recent-preview">${esc(item.preview)}</p>` : '';
+          return `
+            <div class="pub-list-item" data-idx="${idx}">
+              <div class="pub-list-top">
+                <div class="pub-list-info">
+                  <div class="pub-list-head"><a class="pub-list-title" href="${hashFor(item.path)}">${esc(item.title || item.name || item.path)}</a>${badgesFor(item.path)}</div>
+                  <div class="pub-list-meta muted"><span>${esc(item.path)}</span><span>·</span><span>Diubah ${esc(when)}</span></div>
+                  ${preview}
+                </div>
+                <div class="pub-list-actions">
+                  <a class="btn btn-outline btn-sm" href="${hashFor(item.path)}">Buka</a>
+                </div>
+              </div>
+            </div>`;
+        })
+        .join('')}</div>`;
+
+      if (animate && window.gsap) {
+        gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out' });
+        const cards = listEl.querySelectorAll('.pub-list-item');
+        if (cards.length) {
+          gsap.fromTo(cards, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.24, stagger: 0.03, ease: 'power2.out', clearProps: 'opacity,transform' });
+        }
+      }
+    }
+
+    fromEl.addEventListener('change', () => renderItems(false));
+    toEl.addEventListener('change', () => renderItems(false));
+    resetEl.addEventListener('click', () => {
+      fromEl.value = '';
+      toEl.value = '';
+      renderItems(false);
+    });
+
+    renderItems(true);
   }
 
   async function renderTrash() {
@@ -6890,15 +7061,18 @@
     return notesBaseDir.replace(/[\\/]+$/, '') + pathSep + parts.join(pathSep);
   }
 
-  // Popover saat hover tautan lampiran: menampilkan path asli di disk, tombol Copy Path, dan tombol buka folder lokasi.
+  // Popover saat hover tautan lampiran: menampilkan path asli di disk, tombol Download, Copy Path, dan buka folder lokasi.
   (function setupAttachmentHover() {
     let pop = null;
     let pathEl = null;
+    let dlBtn = null;
     let copyBtn = null;
     let openBtn = null;
     let activeLink = null;
     let currentRel = '';
     let currentFull = '';
+    let currentSrc = '';
+    let currentLabel = '';
     let showTimer = null;
     let hideTimer = null;
     let copyTimer = null;
@@ -6909,13 +7083,40 @@
       pop.className = 'file-hover-pop';
       pop.setAttribute('role', 'tooltip');
       pop.hidden = true;
-      pop.innerHTML = `<span class="fhp-path"></span><div class="fhp-actions"><button type="button" class="btn btn-ghost btn-icon btn-sm fhp-btn" data-fhp-copy title="Copy file path" aria-label="Copy file path">${icon('copy')}</button>${isReadOnly() ? '' : `<button type="button" class="btn btn-ghost btn-icon btn-sm fhp-btn" data-fhp-open title="Open folder location" aria-label="Open folder location">${icon('folderOpen')}</button>`}</div>`;
+      pop.innerHTML = `<div class="fhp-actions"><button type="button" class="btn btn-ghost btn-icon btn-sm fhp-btn" data-fhp-dl title="Download file" aria-label="Download file">${icon('download')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm fhp-btn" data-fhp-copy title="Copy file path" aria-label="Copy file path">${icon('copy')}</button>${isReadOnly() ? '' : `<button type="button" class="btn btn-ghost btn-icon btn-sm fhp-btn" data-fhp-open title="Open folder location" aria-label="Open folder location">${icon('folderOpen')}</button>`}</div><span class="fhp-path"></span>`;
       pathEl = pop.querySelector('.fhp-path');
+      dlBtn = pop.querySelector('[data-fhp-dl]');
       copyBtn = pop.querySelector('[data-fhp-copy]');
       openBtn = pop.querySelector('[data-fhp-open]');
 
       pop.addEventListener('pointerenter', () => clearTimeout(hideTimer));
       pop.addEventListener('pointerleave', () => scheduleHide());
+      dlBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!currentSrc || dlBtn.disabled) return;
+        dlBtn.disabled = true;
+        try {
+          const ok = await checkFileExists(currentSrc);
+          if (!ok) {
+            await AppDialog.alert({
+              type: 'error',
+              title: 'File tidak ditemukan',
+              message: `File "${currentLabel || 'file'}" tidak ditemukan atau sudah dihapus.`,
+            });
+            return;
+          }
+          const a = document.createElement('a');
+          a.href = currentSrc;
+          a.download = currentLabel || 'file';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          hideNow();
+        } finally {
+          dlBtn.disabled = false;
+        }
+      });
       copyBtn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -6984,7 +7185,9 @@
     function showFor(link) {
       ensurePop();
       activeLink = link;
-      currentRel = attachmentRelFromSrc(link.dataset.fileSrc);
+      currentSrc = link.dataset.fileSrc || '';
+      currentRel = attachmentRelFromSrc(currentSrc);
+      currentLabel = (currentRel ? currentRel.split('/').pop() : link.textContent || '').trim();
       currentFull = realAttachmentPath(currentRel);
       pathEl.textContent = currentFull;
       pathEl.title = currentFull;

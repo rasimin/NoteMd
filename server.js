@@ -189,6 +189,8 @@ const TEXT_EXT_LANG = {
   '.tsv': 'plaintext',
   '.json': 'json',
   '.xml': 'xml',
+  '.rdl': 'xml',
+  '.rdlc': 'xml',
   '.html': 'xml',
   '.htm': 'xml',
   '.css': 'css',
@@ -1604,7 +1606,7 @@ function handleExportPost(req, res) {
 }
 
 // Ekspor catatan: ?path=...&format=md|html|pdf|docx|print
-async function handleExport(url, res, diagrams = [], stash = false, dark = false, landscape = false, draft = null) {
+async function handleExport(url, res, diagrams = [], stash = false, dark = false, landscape = false, draft = null, publicToken = null) {
   const format = url.searchParams.get('format');
   let rel, raw, st;
   if (draft) {
@@ -1653,7 +1655,8 @@ async function handleExport(url, res, diagrams = [], stash = false, dark = false
     .filter(Boolean)
     .join('  ·  ');
   const dir = (safeParts(rel) || []).slice(0, -1);
-  const bodyHtml = renderMd(body, dir, true);
+  const rawBodyHtml = renderMd(body, dir, true);
+  const bodyHtml = publicToken ? isolatePublicHtml(rawBodyHtml, rel, publicToken) : rawBodyHtml;
   const withDiagrams = (maxW) => exporter.applyDiagrams(bodyHtml, diagrams, maxW);
 
   try {
@@ -2929,16 +2932,44 @@ function referencedPublicAssets(full, rel) {
   return out;
 }
 
-function handlePublicShare(req, res, p) {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'Method Not Allowed');
+function handlePublicShare(req, res, p, url) {
   const segs = p.slice(3).split('/');
   const token = segs[0] || '';
+  const isExportRoute = segs.length === 2 && segs[1] === 'export';
+  if (isExportRoute) {
+    if (req.method !== 'GET' && req.method !== 'POST') return sendText(res, 405, 'Method Not Allowed');
+  } else if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return sendText(res, 405, 'Method Not Allowed');
+  }
   const rel = Pub.resolveToken(token);
   const full = rel ? resolveNote(rel) : null;
   if (!rel || !full || !fs.existsSync(full)) {
+    if (isExportRoute) return sendJson(res, 404, { error: 'Link publik tidak ditemukan atau sudah dibatalkan.' });
     const html = renderPublicStatusHtml('Halaman tidak tersedia', 'Link publik ini tidak ditemukan atau sudah dibatalkan oleh pemiliknya.');
     res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS });
     return res.end(req.method === 'HEAD' ? undefined : html);
+  }
+
+  if (isExportRoute) {
+    if (req.method === 'POST') {
+      return readJsonBody(
+        req,
+        res,
+        (b) => {
+          const u = new URL('http://local/api/export');
+          u.searchParams.set('path', rel);
+          u.searchParams.set('format', String(b.format || ''));
+          handleExport(u, res, Array.isArray(b.mermaid) ? b.mermaid : [], false, b.theme === 'dark', b.orientation === 'landscape', null, token);
+        },
+        40 * 1024 * 1024,
+      );
+    }
+    const u = new URL('http://local/api/export');
+    u.searchParams.set('path', rel);
+    u.searchParams.set('format', url.searchParams.get('format') || '');
+    const dark = url.searchParams.get('theme') === 'dark';
+    const landscape = url.searchParams.get('orientation') === 'landscape';
+    return handleExport(u, res, [], false, dark, landscape, null, token);
   }
 
   if (segs.length === 2 && segs[1] === 'mermaid.min.js') {
@@ -3032,6 +3063,8 @@ function handlePublicShare(req, res, p) {
   const rawHtml = renderMd(body, parts.slice(0, -1), false, false);
   const safeBodyHtml = isolatePublicHtml(rawHtml, rel, token);
 
+  const dlIcon = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+  const pubSlug = path.basename(rel, path.extname(rel));
   const pageHtml = `<!doctype html>
 <html lang="id">
 <head>
@@ -3042,14 +3075,26 @@ function handlePublicShare(req, res, p) {
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
-<body class="pub-body" data-pub-token="${escapeHtml(token)}">
+<body class="pub-body" data-pub-token="${escapeHtml(token)}" data-pub-slug="${escapeHtml(pubSlug)}">
   <header class="pub-topbar">
     <div class="pub-topbar-inner">
       <div class="pub-brand">
         <strong>AI Note</strong>
         <span class="badge badge-outline">Publik · Hanya Baca</span>
       </div>
-      <button class="btn btn-ghost btn-icon btn-sm" id="pub-theme-toggle" type="button" aria-label="Ganti tema" title="Ganti tema"></button>
+      <div class="pub-actions">
+        <div class="menu-wrap">
+          <button class="btn btn-ghost btn-sm pub-export-btn" id="pub-export-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Ekspor catatan" title="Ekspor">${dlIcon}<span>Ekspor</span></button>
+          <div class="menu" id="pub-export-menu" role="menu" hidden>
+            <div class="menu-label">Ekspor</div>
+            <button type="button" role="menuitem" class="with-icon" data-pub-export="md">${dlIcon}<span>Markdown</span><small>.md</small></button>
+            <button type="button" role="menuitem" class="with-icon" data-pub-export="html">${dlIcon}<span>HTML</span><small>.html</small></button>
+            <button type="button" role="menuitem" class="with-icon" data-pub-export="pdf">${dlIcon}<span>PDF</span><small>.pdf</small></button>
+            <button type="button" role="menuitem" class="with-icon" data-pub-export="docx">${dlIcon}<span>Word</span><small>.docx</small></button>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-icon btn-sm" id="pub-theme-toggle" type="button" aria-label="Ganti tema" title="Ganti tema"></button>
+      </div>
     </div>
   </header>
   <main class="pub-wrap">
@@ -3122,7 +3167,7 @@ const server = http.createServer((req, res) => {
 
     // Halaman publik satu catatan (tanpa login), hanya untuk link ber-token yang di-publish admin.
     if (p.startsWith('/p/')) {
-      return handlePublicShare(req, res, p);
+      return handlePublicShare(req, res, p, url);
     }
 
     // Login: bila auth.json "enabled", semua permintaan butuh sesi yang sah (kecuali halaman login).
