@@ -108,7 +108,9 @@
   const bookmarkSet = new Set();
   const isBookmarked = (p) => bookmarkSet.has(p);
   let sidebarBookmarkMode = store.get('sidebarBookmarkMode', '0') === '1';
+  const RECENT_PAGE_SIZE = 20;
   let sidebarRecentMode = !sidebarBookmarkMode && store.get('sidebarRecentMode', '0') === '1';
+  let sidebarRecentLimit = RECENT_PAGE_SIZE;
 
   const el = {
     sidebar: $('#sidebar'),
@@ -467,36 +469,46 @@
     }
   }
 
-  function getRecentNotes({ limit = 20, from = '', to = '' } = {}) {
+  function getRecentNotes({ limit = RECENT_PAGE_SIZE, from = '', to = '', query = '' } = {}) {
     const files = [];
     for (const n of nodeIndex.values()) {
       if (n && n.type === 'file') files.push(n);
     }
     files.sort((a, b) => (Number(b.mtime) || 0) - (Number(a.mtime) || 0) || String(a.path).localeCompare(String(b.path)));
+    let list = files;
     if (from || to) {
       const fromMs = from ? new Date(`${from}T00:00:00`).getTime() : -Infinity;
       const toMs = to ? new Date(`${to}T23:59:59.999`).getTime() : Infinity;
-      return files.filter((n) => {
+      list = list.filter((n) => {
         const t = Number(n.mtime) || 0;
         return t >= fromMs && t <= toMs;
       });
     }
-    return files.slice(0, limit);
+    if (query) {
+      const q = query.toLowerCase();
+      list = list.filter((it) => String(it.title || it.name || '').toLowerCase().includes(q) || String(it.path || '').toLowerCase().includes(q));
+    }
+    return {
+      total: list.length,
+      items: limit > 0 ? list.slice(0, limit) : list,
+    };
   }
 
-  function renderRecentTree(animate = false) {
-    const recent = getRecentNotes({ limit: 20 });
-    const q = treeFilter;
-    const filtered = q
-      ? recent.filter((it) => String(it.title || it.name || '').toLowerCase().includes(q) || String(it.path || '').toLowerCase().includes(q))
-      : recent;
-    if (!filtered.length) {
-      el.tree.innerHTML = recent.length
+  function recentLoadMoreHtml(shown, total, { wrapClass, btnClass, attrs = '' }) {
+    if (shown >= total) return '';
+    const next = Math.min(RECENT_PAGE_SIZE, total - shown);
+    return `<div class="${wrapClass}"><button type="button" class="btn btn-outline btn-sm ${btnClass}" ${attrs}>Muat ${next} lagi (${shown}/${total})</button></div>`;
+  }
+
+  function renderRecentTree(animate = false, animateFrom = -1) {
+    const { items, total } = getRecentNotes({ limit: sidebarRecentLimit, query: treeFilter });
+    if (!items.length) {
+      el.tree.innerHTML = treeFilter
         ? '<div class="empty">Tidak ada catatan yang cocok.</div>'
         : '<div class="empty">Belum ada catatan.</div>';
       return;
     }
-    el.tree.innerHTML = filtered
+    const rowsHtml = items
       .map((it) => {
         const p = esc(it.path);
         const active = it.path === currentPath ? ' active' : '';
@@ -505,8 +517,14 @@
         return `<div class="tree-row" draggable="false" data-type="file" data-path="${p}"><a class="tree-item tree-file tree-bm-item${active}" href="${hashFor(it.path)}" title="${p}" draggable="false">${icon('clock', 'tree-recent-icon')}<span class="tree-bm-text"><span class="label">${esc(it.title || it.name || it.path)}</span><span class="tree-bm-path">${esc(sub)}</span></span></a>${rowActions(it)}</div>`;
       })
       .join('');
-    if (animate && window.gsap) {
-      const animRows = [...el.tree.querySelectorAll('.tree-row')].slice(0, 35);
+    el.tree.innerHTML = rowsHtml + recentLoadMoreHtml(items.length, total, {
+      wrapClass: 'tree-more-wrap',
+      btnClass: 'tree-more-btn',
+      attrs: 'data-act="recent-more"',
+    });
+    if (window.gsap && (animate || animateFrom >= 0)) {
+      const allRows = [...el.tree.querySelectorAll('.tree-row')];
+      const animRows = animate ? allRows.slice(0, 35) : allRows.slice(animateFrom);
       if (animRows.length) {
         gsap.killTweensOf(animRows);
         gsap.fromTo(
@@ -819,6 +837,17 @@
     }
     const act = e.target.closest('[data-act]');
     if (act) {
+      if (act.dataset.act === 'recent-more') {
+        e.preventDefault();
+        e.stopPropagation();
+        const prevCount = el.tree.querySelectorAll('.tree-row').length;
+        const prevScroll = el.tree.scrollTop;
+        sidebarRecentLimit += RECENT_PAGE_SIZE;
+        renderRecentTree(false, prevCount);
+        updateTreeActive();
+        el.tree.scrollTop = prevScroll;
+        return;
+      }
       const p = act.dataset.path;
       if (act.dataset.act === 'menu') {
         e.preventDefault();
@@ -2167,10 +2196,10 @@
     $('#copy-dir-link-btn')?.addEventListener('click', () => copyShareLink(node.path));
     if (!isReadOnly()) setupMenu('#more-btn', '#more-menu');
     if (window.gsap) {
-      gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out' });
+      gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,transform' });
       const cards = el.content.querySelectorAll('.card');
       if (cards.length) {
-        gsap.fromTo(cards, { opacity: 0, y: 12, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.25, stagger: 0.025, ease: 'power2.out' });
+        gsap.fromTo(cards, { opacity: 0, y: 12, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.25, stagger: 0.025, ease: 'power2.out', clearProps: 'opacity,transform' });
       }
     }
   }
@@ -5357,7 +5386,10 @@
     treeRecentBtn.innerHTML = icon('clock');
     treeRecentBtn.addEventListener('click', () => {
       sidebarRecentMode = !sidebarRecentMode;
-      if (sidebarRecentMode) sidebarBookmarkMode = false;
+      if (sidebarRecentMode) {
+        sidebarBookmarkMode = false;
+        sidebarRecentLimit = RECENT_PAGE_SIZE;
+      }
       store.set('sidebarRecentMode', sidebarRecentMode ? '1' : '0');
       store.set('sidebarBookmarkMode', sidebarBookmarkMode ? '1' : '0');
       syncBookmarkUi();
@@ -5389,6 +5421,7 @@
     const next = treeFilterInput.value.trim().toLowerCase();
     if (next === treeFilter) return;
     treeFilter = next;
+    sidebarRecentLimit = RECENT_PAGE_SIZE;
     renderTree(true);
     updateTreeActive();
   }
@@ -5955,7 +5988,7 @@
       });
 
       if (animate && window.gsap) {
-        gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out' });
+        gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,transform' });
         const cards = el.content.querySelectorAll('.pub-list-item');
         if (cards.length) {
           gsap.fromTo(cards, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.24, stagger: 0.04, ease: 'power2.out', clearProps: 'opacity,transform' });
@@ -5972,7 +6005,7 @@
     if (treeRecentBtn) {
       treeRecentBtn.classList.toggle('is-active', sidebarRecentMode);
       treeRecentBtn.setAttribute('aria-pressed', sidebarRecentMode ? 'true' : 'false');
-      treeRecentBtn.title = sidebarRecentMode ? 'Kembali ke daftar catatan' : 'Tampilkan baru diubah (20 terakhir)';
+      treeRecentBtn.title = sidebarRecentMode ? 'Kembali ke daftar catatan' : 'Tampilkan baru diubah (per 20)';
     }
     const treeBmBtn = $('#tree-bookmark-btn');
     if (treeBmBtn) {
@@ -6092,7 +6125,7 @@
       });
 
       if (animate && window.gsap) {
-        gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out' });
+        gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,transform' });
         const cards = el.content.querySelectorAll('.pub-list-item');
         if (cards.length) {
           gsap.fromTo(cards, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.24, stagger: 0.04, ease: 'power2.out', clearProps: 'opacity,transform' });
@@ -6124,16 +6157,23 @@
     const resetEl = $('#recent-reset');
     const descEl = $('#recent-desc');
     const listEl = $('#recent-list');
+    let recentPageLimit = RECENT_PAGE_SIZE;
 
-    function renderItems(animate = false) {
+    function renderItems(animate = false, animateFrom = -1) {
       const from = fromEl.value || '';
       const to = toEl.value || '';
       const hasRange = !!(from || to);
       resetEl.hidden = !hasRange;
-      const items = getRecentNotes({ limit: 20, from, to });
-      descEl.textContent = hasRange
-        ? `${items.length} catatan diubah pada rentang tanggal yang dipilih.`
-        : `${items.length} catatan terakhir yang diperbarui.`;
+      const { items, total } = getRecentNotes({ limit: recentPageLimit, from, to });
+      if (hasRange) {
+        descEl.textContent = items.length < total
+          ? `Menampilkan ${items.length} dari ${total} catatan pada rentang tanggal yang dipilih.`
+          : `${total} catatan diubah pada rentang tanggal yang dipilih.`;
+      } else {
+        descEl.textContent = items.length < total
+          ? `Menampilkan ${items.length} dari ${total} catatan terakhir yang diperbarui.`
+          : `${total} catatan terakhir yang diperbarui.`;
+      }
 
       if (!items.length) {
         listEl.innerHTML = hasRange
@@ -6142,7 +6182,7 @@
         return;
       }
 
-      listEl.innerHTML = `<div class="pub-list">${items
+      const listHtml = `<div class="pub-list">${items
         .map((item, idx) => {
           const when = item.mtime ? fmt(item.mtime) : '-';
           const preview = item.preview ? `<p class="recent-preview">${esc(item.preview)}</p>` : '';
@@ -6161,21 +6201,43 @@
             </div>`;
         })
         .join('')}</div>`;
+      listEl.innerHTML = listHtml + recentLoadMoreHtml(items.length, total, {
+        wrapClass: 'recent-more-wrap',
+        btnClass: 'recent-more-btn',
+        attrs: 'id="recent-load-more"',
+      });
 
-      if (animate && window.gsap) {
-        gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out' });
-        const cards = listEl.querySelectorAll('.pub-list-item');
+      const moreBtn = $('#recent-load-more');
+      if (moreBtn) {
+        moreBtn.addEventListener('click', () => {
+          const prevCount = items.length;
+          recentPageLimit += RECENT_PAGE_SIZE;
+          renderItems(false, prevCount);
+        });
+      }
+
+      if (window.gsap && (animate || animateFrom >= 0)) {
+        if (animate) gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,transform' });
+        const allCards = [...listEl.querySelectorAll('.pub-list-item')];
+        const cards = animate ? allCards : allCards.slice(animateFrom);
         if (cards.length) {
           gsap.fromTo(cards, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.24, stagger: 0.03, ease: 'power2.out', clearProps: 'opacity,transform' });
         }
       }
     }
 
-    fromEl.addEventListener('change', () => renderItems(false));
-    toEl.addEventListener('change', () => renderItems(false));
+    fromEl.addEventListener('change', () => {
+      recentPageLimit = RECENT_PAGE_SIZE;
+      renderItems(false);
+    });
+    toEl.addEventListener('change', () => {
+      recentPageLimit = RECENT_PAGE_SIZE;
+      renderItems(false);
+    });
     resetEl.addEventListener('click', () => {
       fromEl.value = '';
       toEl.value = '';
+      recentPageLimit = RECENT_PAGE_SIZE;
       renderItems(false);
     });
 

@@ -416,7 +416,7 @@ mark { background: hsl(48 96% 53% / 0.35); color: inherit; border-radius: 2px; p
 /* ---------- Kelola catatan & folder ---------- */
 .sidebar-actions { display: flex; gap: 0.5rem; padding: 0 0.75rem 0.5rem; }
 .sidebar-actions .btn { flex: 1; }
-.page-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem 1rem; margin-bottom: 1.5rem; }
+.page-head { position: relative; z-index: 15; display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem 1rem; margin-bottom: 1.5rem; }
 .page-head-text { flex: 1 1 18rem; min-width: 0; }
 .page-head .page-desc { margin-bottom: 0; }
 .dir-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem; margin: 0; flex-shrink: 0; }
@@ -1512,6 +1512,11 @@ a.pub-list-title:hover { text-decoration: underline; }
 .recent-date-input { height: 2rem; padding: 0 0.5rem; border: 1px solid hsl(var(--border)); border-radius: calc(var(--radius) - 2px); background: hsl(var(--background)); color: hsl(var(--foreground)); font: inherit; font-size: 0.8125rem; }
 .recent-date-input:focus { outline: none; border-color: hsl(var(--ring)); }
 .recent-preview { margin: 0.35rem 0 0; font-size: 0.8125rem; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+.tree-more-wrap { padding: 0.5rem 0.375rem 0.25rem; }
+.tree-more-btn { width: 100%; justify-content: center; color: hsl(var(--muted-foreground)); }
+.tree-more-btn:hover { color: hsl(var(--foreground)); }
+.recent-more-wrap { display: flex; justify-content: center; margin-top: 1rem; }
+.recent-more-btn { min-width: 11rem; justify-content: center; }
 .tree-bm-item { padding: 0.375rem 0.5rem 0.375rem 0.625rem; align-items: flex-start; }
 .tree-bm-item .tree-bm-icon { margin-top: 0.125rem; color: hsl(38 92% 45%); fill: currentColor; }
 .dark .tree-bm-item .tree-bm-icon { color: hsl(45 93% 64%); }
