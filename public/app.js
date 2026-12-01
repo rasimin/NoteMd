@@ -5114,7 +5114,22 @@
   $('#tree-filter-icon').innerHTML = icon('search');
   treeFilterClose.innerHTML = icon('close');
 
+  const TREE_FILTER_DELAY = 300;
+  let treeFilterTimer = null;
+
+  function applyTreeFilter() {
+    clearTimeout(treeFilterTimer);
+    treeFilterTimer = null;
+    const next = treeFilterInput.value.trim().toLowerCase();
+    if (next === treeFilter) return;
+    treeFilter = next;
+    renderTree(true);
+    updateTreeActive();
+  }
+
   function openTreeFilter() {
+    clearTimeout(treeFilterTimer);
+    treeFilterTimer = null;
     if (window.gsap) gsap.killTweensOf([treeFilterBar, treeToolbarLabel, treeTools]);
     treeToolbarLabel.hidden = true;
     treeTools.hidden = true;
@@ -5131,6 +5146,8 @@
   }
 
   function finishCloseTreeFilter() {
+    clearTimeout(treeFilterTimer);
+    treeFilterTimer = null;
     treeFilterBar.hidden = true;
     treeToolbarLabel.hidden = false;
     treeTools.hidden = false;
@@ -5152,6 +5169,8 @@
   }
 
   function closeTreeFilter() {
+    clearTimeout(treeFilterTimer);
+    treeFilterTimer = null;
     if (treeFilterBar.hidden) return;
     if (window.gsap) {
       gsap.killTweensOf([treeFilterBar, treeToolbarLabel, treeTools]);
@@ -5172,12 +5191,14 @@
   treeFilterBtn.addEventListener('click', openTreeFilter);
   treeFilterClose.addEventListener('click', closeTreeFilter);
   treeFilterInput.addEventListener('input', () => {
-    treeFilter = treeFilterInput.value.trim().toLowerCase();
-    renderTree(true);
-    updateTreeActive();
+    clearTimeout(treeFilterTimer);
+    treeFilterTimer = setTimeout(applyTreeFilter, TREE_FILTER_DELAY);
   });
   treeFilterInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyTreeFilter();
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       closeTreeFilter();
     }

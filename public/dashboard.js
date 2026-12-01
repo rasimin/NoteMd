@@ -288,7 +288,7 @@
   function drawLine(box, series, { valueLabel, height = 220 }) {
     const W = Math.max(box.clientWidth, 200);
     const H = height;
-    const m = { t: 12, r: 16, b: 28, l: 44 };
+    const m = { t: 22, r: 22, b: 28, l: 44 };
     const iw = W - m.l - m.r;
     const ih = H - m.t - m.b;
     if (!series.length) {
@@ -308,8 +308,8 @@
       <polygon class="dash-area" points="${area}"/>
       <polyline class="dash-line" points="${pts}"/>
       <line class="dash-cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ih}" visibility="hidden"/>
+      ${xl.map((i) => `<circle class="dash-dot-end" r="4" cx="${x(i)}" cy="${y(series[i].value)}"/><text class="dash-point-label" x="${x(i)}" y="${y(series[i].value) - 10}" text-anchor="middle">${num(series[i].value)}</text>`).join('')}
       <circle class="dash-dot" r="4.5" cx="0" cy="0" visibility="hidden"/>
-      <circle class="dash-dot-end" r="4.5" cx="${x(series.length - 1)}" cy="${y(series[series.length - 1].value)}"/>
       <rect class="dash-hit" x="${m.l}" y="${m.t}" width="${iw}" height="${ih}"/>
     </svg>`;
     const svg = box.querySelector('svg');
