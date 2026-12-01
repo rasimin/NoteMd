@@ -119,27 +119,79 @@
   let notesBaseDir = '';
   let pathSep = '\\';
   let shareOrigin = null;
+  let shareOrigins = [];
+
+  function applySettingsPayload(s) {
+    if (!s || typeof s !== 'object') return;
+    document.documentElement.classList.toggle('no-image-resize', !s.imageResize);
+    if (s.notesDir) notesBaseDir = s.notesDir;
+    if (s.sep) pathSep = s.sep;
+    shareOrigin = s.shareOrigin || null;
+    shareOrigins = Array.isArray(s.shareOrigins) ? s.shareOrigins : [];
+  }
+
   document.documentElement.classList.add('no-image-resize');
   fetch('/api/settings')
     .then((r) => (r.ok ? r.json() : {}))
-    .then((s) => {
-      document.documentElement.classList.toggle('no-image-resize', !s.imageResize);
-      if (s.notesDir) notesBaseDir = s.notesDir;
-      if (s.sep) pathSep = s.sep;
-      if (s.shareOrigin) shareOrigin = s.shareOrigin;
-    })
+    .then(applySettingsPayload)
     .catch(() => {});
 
   function shareOriginBase() {
     const curHost = location.hostname.toLowerCase();
     const isLocal = curHost === 'localhost' || curHost === '127.0.0.1' || curHost === '::1';
-    return isLocal && shareOrigin ? shareOrigin : location.origin;
+    if (!isLocal) return location.origin;
+    return shareOrigin || (shareOrigins[0] && shareOrigins[0].origin) || location.origin;
+  }
+
+  function shareOriginEntries() {
+    if (shareOrigins.length) return shareOrigins;
+    return [{ label: '', iface: '', ip: '', origin: shareOriginBase() }];
+  }
+
+  function noteUrlPath(p) {
+    const clean = String(p || '').replace(/^\/+|\/+$/g, '');
+    return clean ? `/?open=${encodeURIComponent(clean)}` : '/';
+  }
+
+  function buildShareRows(suffixPath) {
+    return shareOriginEntries().map((o) => ({
+      label: o.label,
+      iface: o.iface,
+      ip: o.ip,
+      url: `${o.origin}${suffixPath}`,
+    }));
+  }
+
+  function renderShareRowsHtml(rows, { btnClass = 'btn-outline', copyMsg = 'Link disalin', withOpen = false } = {}) {
+    const multi = rows.length > 1;
+    return rows
+      .map((r) => {
+        const tag = multi && r.label
+          ? `<span class="badge badge-outline link-net-tag" title="${esc(r.iface)} (${esc(r.ip)})">${esc(r.label)}</span>`
+          : '';
+        const openBtn = withOpen
+          ? `<a class="btn btn-outline btn-sm" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Buka</a>`
+          : '';
+        return `<div class="link-pop-row">${tag}<input type="text" class="link-pop-input" readonly value="${esc(r.url)}"><button type="button" class="btn ${btnClass} btn-sm" data-copy-url="${esc(r.url)}" data-copy-msg="${esc(copyMsg)}">Salin</button>${openBtn}</div>`;
+      })
+      .join('');
+  }
+
+  function bindShareRows(root) {
+    root.querySelectorAll('.link-pop-input').forEach((inp) => {
+      inp.addEventListener('focus', () => inp.select());
+    });
+    root.querySelectorAll('[data-copy-url]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const url = btn.dataset.copyUrl || '';
+        const ok = await copyTextSafe(url);
+        toast(ok ? (btn.dataset.copyMsg || 'Link disalin') : 'Gagal menyalin link');
+      });
+    });
   }
 
   function shareUrlFor(p) {
-    const origin = shareOriginBase();
-    const clean = String(p || '').replace(/^\/+|\/+$/g, '');
-    return clean ? `${origin}/?open=${encodeURIComponent(clean)}` : `${origin}/`;
+    return `${shareOriginBase()}${noteUrlPath(p)}`;
   }
 
   function publicShareUrl(urlPath) {
@@ -757,6 +809,10 @@
       if (typeof window.renderDashboardPage === 'function') window.renderDashboardPage();
       return;
     }
+    if (currentPath === '_published') {
+      await renderPublishedPage();
+      return;
+    }
     if (currentPath === '_trash') {
       await renderTrash();
       return;
@@ -888,6 +944,10 @@
     }
     if (currentPath === '_dashboard') {
       el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Dashboard</span>`;
+      return;
+    }
+    if (currentPath === '_published') {
+      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Halaman Publik</span>`;
       return;
     }
     const parts = currentPath ? currentPath.split('/') : [];
@@ -1099,34 +1159,23 @@
 
     const openFind = () => {
       if (!findBar || !plainLines.length) return;
-      findBar.hidden = false;
-      if (findToggle) {
-        findToggle.classList.add('active');
-        findToggle.setAttribute('aria-pressed', 'true');
-      }
-      if (findInput) {
-        findInput.focus();
-        findInput.select();
-      }
+      showFindBar(findBar, findToggle, findInput);
     };
 
     const closeFind = () => {
       if (!findBar) return;
       clearTimeout(searchTimer);
-      findBar.hidden = true;
-      if (findToggle) {
-        findToggle.classList.remove('active');
-        findToggle.setAttribute('aria-pressed', 'false');
-      }
       lastQuery = '';
       matches = [];
       activeMatch = -1;
       clearHighlights();
       updateFindUi();
-      if (taEl) taEl.focus({ preventScroll: true });
+      hideFindBar(findBar, findToggle, () => {
+        if (taEl) taEl.focus({ preventScroll: true });
+      });
     };
 
-    if (findToggle) findToggle.addEventListener('click', () => (findBar && findBar.hidden ? openFind() : closeFind()));
+    if (findToggle) findToggle.addEventListener('click', () => (isFindOpen(findBar) ? closeFind() : openFind()));
     if (findClose) findClose.addEventListener('click', closeFind);
     if (findPrev) findPrev.addEventListener('click', () => activateMatch(activeMatch - 1));
     if (findNext) findNext.addEventListener('click', () => activateMatch(activeMatch + 1));
@@ -1378,7 +1427,7 @@
       saveFile,
       confirmDiscard,
       isDirty: () => dirty,
-      hasOpenFind: () => !!(findBar && !findBar.hidden),
+      hasOpenFind: () => isFindOpen(findBar),
       hasMatches: () => matches.length > 0,
       stepMatch: (dir) => activateMatch(activeMatch + dir),
       destroy: () => {
@@ -1655,33 +1704,21 @@
 
     const openFind = () => {
       if (!findBar || !stageEl) return;
-      findBar.hidden = false;
-      if (findToggle) {
-        findToggle.classList.add('active');
-        findToggle.setAttribute('aria-pressed', 'true');
-      }
-      if (findInput) {
-        findInput.focus();
-        findInput.select();
-      }
+      showFindBar(findBar, findToggle, findInput);
     };
 
     const closeFind = () => {
       if (!findBar) return;
       clearTimeout(searchTimer);
-      findBar.hidden = true;
-      if (findToggle) {
-        findToggle.classList.remove('active');
-        findToggle.setAttribute('aria-pressed', 'false');
-      }
       lastQuery = '';
       matches = [];
       activeMatch = -1;
       clearHighlights();
       updateFindUi();
+      hideFindBar(findBar, findToggle);
     };
 
-    if (findToggle) findToggle.addEventListener('click', () => (findBar && findBar.hidden ? openFind() : closeFind()));
+    if (findToggle) findToggle.addEventListener('click', () => (isFindOpen(findBar) ? closeFind() : openFind()));
     if (findClose) findClose.addEventListener('click', closeFind);
     if (findPrev) findPrev.addEventListener('click', () => activateMatch(activeMatch - 1));
     if (findNext) findNext.addEventListener('click', () => activateMatch(activeMatch + 1));
@@ -1736,7 +1773,7 @@
       setStage,
       openFind,
       closeFind,
-      hasOpenFind: () => !!(findBar && !findBar.hidden),
+      hasOpenFind: () => isFindOpen(findBar),
       hasMatches: () => matches.length > 0,
       stepMatch: (dir) => activateMatch(activeMatch + dir),
       destroy: () => {
@@ -2118,8 +2155,8 @@
     };
 
     const renderPop = () => {
-      const defUrl = shareUrlFor(notePath);
-      const pubUrl = pubState.published && pubState.urlPath ? publicShareUrl(pubState.urlPath) : '';
+      const defRows = buildShareRows(noteUrlPath(notePath));
+      const pubRows = pubState.published && pubState.urlPath ? buildShareRows(pubState.urlPath) : [];
       const ro = isReadOnly();
       const statusBadge = pubState.loading
         ? '<span class="badge badge-outline">Memuat…</span>'
@@ -2132,15 +2169,12 @@
         pubBodyHtml = '<p class="muted link-pop-hint">Memeriksa status publish…</p>';
       } else if (pubState.error) {
         pubBodyHtml = `<p class="muted link-pop-hint">${esc(pubState.error)}</p>`;
-      } else if (pubState.published && pubUrl) {
+      } else if (pubState.published && pubRows.length) {
         pubBodyHtml = `
-          <div class="link-pop-row">
-            <input type="text" class="link-pop-input" id="link-pub-input" readonly value="${esc(pubUrl)}">
-            <button type="button" class="btn btn-primary btn-sm" id="link-pub-copy">Salin</button>
-          </div>
+          ${renderShareRowsHtml(pubRows, { btnClass: 'btn-primary', copyMsg: 'Link publik disalin' })}
           <p class="muted link-pop-hint">Terbuka tanpa login (khusus 1 halaman ini saja).</p>
           <div class="link-pop-foot">
-            <a class="btn btn-ghost btn-sm" href="${esc(pubUrl)}" target="_blank" rel="noopener noreferrer">Buka halaman</a>
+            <a class="btn btn-ghost btn-sm" href="${esc(pubRows[0].url)}" target="_blank" rel="noopener noreferrer">Buka halaman</a>
             ${ro ? '' : `<button type="button" class="btn btn-ghost btn-sm btn-danger-text" id="link-pub-unpublish"${busy ? ' disabled' : ''}>Batalkan publish</button>`}
           </div>`;
       } else {
@@ -2155,10 +2189,7 @@
             <span class="link-pop-title">Link default</span>
             <span class="badge badge-outline">Wajib login</span>
           </div>
-          <div class="link-pop-row">
-            <input type="text" class="link-pop-input" id="link-def-input" readonly value="${esc(defUrl)}">
-            <button type="button" class="btn btn-outline btn-sm" id="link-def-copy">Salin</button>
-          </div>
+          ${renderShareRowsHtml(defRows, { btnClass: 'btn-outline', copyMsg: 'Link disalin' })}
         </div>
         <div class="menu-sep"></div>
         <div class="link-pop-sec">
@@ -2169,17 +2200,7 @@
           ${pubBodyHtml}
         </div>`;
 
-      const defInput = $('#link-def-input', pop);
-      defInput?.addEventListener('focus', () => defInput.select());
-      $('#link-def-copy', pop)?.addEventListener('click', () => copyShareLink(notePath));
-
-      const pubInput = $('#link-pub-input', pop);
-      pubInput?.addEventListener('focus', () => pubInput.select());
-      $('#link-pub-copy', pop)?.addEventListener('click', async () => {
-        if (!pubUrl) return;
-        const ok = await copyTextSafe(pubUrl);
-        toast(ok ? 'Link publik disalin' : 'Gagal menyalin link');
-      });
+      bindShareRows(pop);
 
       $('#link-pub-enable', pop)?.addEventListener('click', async () => {
         if (busy) return;
@@ -2220,7 +2241,11 @@
       pubState.loading = true;
       if (forceRenderPop && !pop.hidden) renderPop();
       try {
-        const d = await fetchJson('/api/publish?path=' + encodeURIComponent(notePath));
+        const [d, s] = await Promise.all([
+          fetchJson('/api/publish?path=' + encodeURIComponent(notePath)),
+          forceRenderPop ? fetch('/api/settings').then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
+        ]);
+        if (s) applySettingsPayload(s);
         if (currentPath !== notePath) return;
         pubState = { loading: false, published: !!d.published, urlPath: d.urlPath || null, error: '' };
       } catch (err) {
@@ -2386,6 +2411,83 @@
 
   function pdfFindBarHtml() {
     return `<div class="pdfv-findbar" hidden><span class="pdfv-find-icon">${icon('search')}</span><input type="text" class="pdfv-find-input" placeholder="Find text in PDF..." autocomplete="off" spellcheck="false" aria-label="Find text in PDF"><span class="pdfv-find-count" aria-live="polite"></span><button type="button" class="btn btn-ghost btn-icon btn-sm" data-find="prev" title="Previous (Shift+Enter)" aria-label="Previous match" disabled>${icon('chevronUp')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-find="next" title="Next (Enter)" aria-label="Next match" disabled>${icon('chevronDown')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-find="close" title="Close find (Esc)" aria-label="Close find">${icon('close')}</button></div>`;
+  }
+
+  function isFindOpen(findBar) {
+    return !!(findBar && !findBar.hidden && findBar.dataset.closing !== '1');
+  }
+
+  function showFindBar(findBar, findToggle, findInput) {
+    if (!findBar) return;
+    const wasClosed = !isFindOpen(findBar);
+    delete findBar.dataset.closing;
+    findBar.hidden = false;
+    if (findToggle) {
+      findToggle.classList.add('active');
+      findToggle.setAttribute('aria-pressed', 'true');
+    }
+    if (wasClosed && window.gsap) {
+      gsap.killTweensOf(findBar);
+      gsap.set(findBar, { clearProps: 'height,opacity,overflow,paddingTop,paddingBottom' });
+      const cs = getComputedStyle(findBar);
+      const padT = cs.paddingTop;
+      const padB = cs.paddingBottom;
+      const targetH = findBar.offsetHeight;
+      findBar.style.overflow = 'hidden';
+      gsap.fromTo(
+        findBar,
+        { height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0 },
+        {
+          height: targetH,
+          opacity: 1,
+          paddingTop: padT,
+          paddingBottom: padB,
+          duration: 0.22,
+          ease: 'power2.out',
+          clearProps: 'height,opacity,overflow,paddingTop,paddingBottom',
+        }
+      );
+    }
+    if (findInput) {
+      findInput.focus();
+      findInput.select();
+    }
+  }
+
+  function hideFindBar(findBar, findToggle, onDone) {
+    if (!findBar) return;
+    if (findToggle) {
+      findToggle.classList.remove('active');
+      findToggle.setAttribute('aria-pressed', 'false');
+    }
+    if (findBar.hidden) {
+      delete findBar.dataset.closing;
+      if (onDone) onDone();
+      return;
+    }
+    if (findBar.dataset.closing === '1') return;
+    if (window.gsap) {
+      findBar.dataset.closing = '1';
+      gsap.killTweensOf(findBar);
+      findBar.style.overflow = 'hidden';
+      gsap.to(findBar, {
+        height: 0,
+        opacity: 0,
+        paddingTop: 0,
+        paddingBottom: 0,
+        duration: 0.17,
+        ease: 'power2.in',
+        onComplete: () => {
+          delete findBar.dataset.closing;
+          findBar.hidden = true;
+          gsap.set(findBar, { clearProps: 'height,opacity,overflow,paddingTop,paddingBottom' });
+          if (onDone) onDone();
+        },
+      });
+    } else {
+      findBar.hidden = true;
+      if (onDone) onDone();
+    }
   }
 
   // Pengontrol penampil PDF berbasis pdf.js: lazy render per halaman, lapisan teks terseleksi, zoom, dan cari teks.
@@ -2841,38 +2943,26 @@
 
     function openFind() {
       if (!findBar || !doc) return;
-      findBar.hidden = false;
-      if (findToggle) {
-        findToggle.classList.add('active');
-        findToggle.setAttribute('aria-pressed', 'true');
-      }
-      if (findInput) {
-        findInput.focus();
-        findInput.select();
-      }
+      showFindBar(findBar, findToggle, findInput);
     }
 
     function closeFind() {
       if (!findBar) return;
       clearTimeout(searchTimer);
       searchSeq++;
-      findBar.hidden = true;
-      if (findToggle) {
-        findToggle.classList.remove('active');
-        findToggle.setAttribute('aria-pressed', 'false');
-      }
       lastQuery = '';
       matches = [];
       matchesByPage = new Map();
       activeMatch = -1;
       for (const n of renderedSet) clearPageHighlights(pages[n - 1]);
       updateFindUi();
+      hideFindBar(findBar, findToggle);
     }
 
     if (findToggle) {
       findToggle.addEventListener('click', () => {
-        if (findBar && findBar.hidden) openFind();
-        else closeFind();
+        if (isFindOpen(findBar)) closeFind();
+        else openFind();
       });
     }
     if (findClose) findClose.addEventListener('click', closeFind);
@@ -2999,7 +3089,7 @@
       setEnabled,
       openFind,
       closeFind,
-      hasOpenFind: () => !!(findBar && !findBar.hidden),
+      hasOpenFind: () => isFindOpen(findBar),
       hasMatches: () => matches.length > 0,
       stepMatch: (dir) => activateMatch(activeMatch + dir),
       goToPage,
@@ -5313,6 +5403,10 @@
   $('#menu-dashboard').addEventListener('click', () => {
     location.hash = '#/_dashboard';
   });
+  $('#menu-published').innerHTML = icon('link') + '<span>Halaman Publik</span><small>daftar link</small>';
+  $('#menu-published').addEventListener('click', () => {
+    location.hash = '#/_published';
+  });
   const quickNoteBtnEl = $('#quick-note-btn');
   if (quickNoteBtnEl) {
     quickNoteBtnEl.innerHTML = icon('zap');
@@ -5558,6 +5652,91 @@
     }
     toast('Server belum menyala. Jalankan _app\\start.bat secara manual.');
   });
+
+  async function renderPublishedPage() {
+    document.title = 'Halaman Publik · AI Note';
+    el.content.innerHTML = '<div class="empty">Memuat daftar halaman publik…</div>';
+    let items = [];
+    try {
+      const [pubData, settingsData] = await Promise.all([
+        fetchJson('/api/publish/list'),
+        fetch('/api/settings').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+      if (settingsData) applySettingsPayload(settingsData);
+      items = Array.isArray(pubData && pubData.items) ? pubData.items : [];
+    } catch (err) {
+      el.content.innerHTML = `<div class="empty"><p>Gagal memuat daftar halaman publik: ${esc(err.message)}</p></div>`;
+      return;
+    }
+
+    const ro = isReadOnly();
+    const renderList = (animate = false) => {
+      const rowsHtml = items.length
+        ? `<div class="pub-list">${items
+            .map((item, idx) => {
+              const pubRows = buildShareRows(item.urlPath);
+              const when = item.createdAt ? fmt(item.createdAt) : '-';
+              const titleHtml = item.exists
+                ? `<a class="pub-list-title" href="${hashFor(item.path)}">${esc(item.title || item.path)}</a>`
+                : `<span class="pub-list-title">${esc(item.title || item.path)}</span> <span class="badge badge-outline">File tidak ada</span>`;
+              return `
+                <div class="pub-list-item" data-idx="${idx}">
+                  <div class="pub-list-top">
+                    <div class="pub-list-info">
+                      <div class="pub-list-head">${titleHtml}</div>
+                      <div class="pub-list-meta muted"><span>${esc(item.path)}</span><span>·</span><span>Dipublish ${esc(when)}</span></div>
+                    </div>
+                    <div class="pub-list-actions">
+                      ${ro ? '' : `<button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-unpublish="${idx}">Batalkan publish</button>`}
+                    </div>
+                  </div>
+                  <div class="pub-list-links">
+                    ${renderShareRowsHtml(pubRows, { btnClass: 'btn-primary', copyMsg: 'Link publik disalin', withOpen: true })}
+                  </div>
+                </div>`;
+            })
+            .join('')}</div>`
+        : `<div class="empty"><p><strong>Belum ada halaman yang dipublish.</strong></p><p>Buka catatan apa saja lalu klik ikon tautan di pojok kanan atas untuk mempublish halaman ke publik.</p></div>`;
+
+      el.content.innerHTML = `
+        <div class="page-head">
+          <div class="page-head-text">
+            <h1 class="page-title">Halaman Publik</h1>
+            <p class="page-desc">${items.length} halaman aktif dapat diakses tanpa login melalui link token.</p>
+          </div>
+        </div>
+        ${rowsHtml}`;
+
+      bindShareRows(el.content);
+
+      el.content.querySelectorAll('[data-unpublish]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const idx = Number(btn.dataset.unpublish);
+          const item = items[idx];
+          if (!item) return;
+          btn.disabled = true;
+          const r = await api('/api/publish', { path: item.path, publish: false });
+          if (r && r.ok) {
+            items = items.filter((_, i) => i !== idx);
+            toast('Publish dibatalkan');
+            renderList(false);
+          } else {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      if (animate && window.gsap) {
+        gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out' });
+        const cards = el.content.querySelectorAll('.pub-list-item');
+        if (cards.length) {
+          gsap.fromTo(cards, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.24, stagger: 0.04, ease: 'power2.out', clearProps: 'opacity,transform' });
+        }
+      }
+    };
+
+    renderList(true);
+  }
 
   async function renderTrash() {
     if (isReadOnly()) {

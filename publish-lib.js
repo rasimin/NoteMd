@@ -82,4 +82,17 @@ function resolveToken(token) {
   return entry && typeof entry.path === 'string' ? entry.path : null;
 }
 
-module.exports = { PUB_FILE, getStatus, publish, unpublish, resolveToken };
+function listAll() {
+  const data = readData();
+  return Object.entries(data.tokens)
+    .filter(([, entry]) => entry && typeof entry.path === 'string')
+    .map(([token, entry]) => ({
+      token,
+      path: entry.path,
+      createdAt: entry.createdAt || 0,
+      urlPath: `/p/${token}`,
+    }))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+module.exports = { PUB_FILE, getStatus, publish, unpublish, resolveToken, listAll };

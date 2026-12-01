@@ -76,25 +76,86 @@ function allowedHostNames() {
   }
   return [...names];
 }
-const HOST_NAMES = allowedHostNames();
-const ALLOWED_ORIGINS = new Set(HOST_NAMES.map((h) => `http://${h}:${PORT}`));
-const ALLOWED_HOSTS = new Set([...HOST_NAMES.map((h) => `${h}:${PORT}`), `[::1]:${PORT}`]);
-const SHARE_ORIGIN = (() => {
-  if (HOST === '127.0.0.1' || HOST === '::1') return null;
-  if (HOST !== '0.0.0.0' && HOST !== '::') return `http://${HOST}:${PORT}`;
-  const ips = [];
-  for (const list of Object.values(os.networkInterfaces())) {
+const IS_WILDCARD_HOST = HOST === '0.0.0.0' || HOST === '::';
+let netCache = { at: 0, hostNames: null, allowedOrigins: null, allowedHosts: null };
+
+function getAllowedHostState() {
+  const now = Date.now();
+  if (netCache.hostNames && (!IS_WILDCARD_HOST || now - netCache.at < 2000)) {
+    return netCache;
+  }
+  const hostNames = allowedHostNames();
+  netCache = {
+    at: now,
+    hostNames,
+    allowedOrigins: new Set(hostNames.map((h) => `http://${h}:${PORT}`)),
+    allowedHosts: new Set([...hostNames.map((h) => `${h}:${PORT}`), `[::1]:${PORT}`]),
+  };
+  return netCache;
+}
+
+const isAllowedOrigin = (origin) => getAllowedHostState().allowedOrigins.has(origin);
+const isAllowedHost = (host) => getAllowedHostState().allowedHosts.has(String(host || '').toLowerCase());
+
+function classifyNetworkInterface(name) {
+  const n = String(name || '');
+  if (/vethernet|wsl|hyper-v|vmware|virtualbox|vboxnet|docker|virbr/i.test(n)) {
+    return { skip: true, label: n || 'Virtual', order: 9 };
+  }
+  if (/wi-?fi|wlan|wireless/i.test(n)) return { skip: false, label: 'Wi-Fi', order: 1 };
+  if (/vpn|forti|cisco|anyconnect|wireguard|wg\d*|tailscale|zerotier|openvpn|tap|tun|ppp|local area connection/i.test(n)) {
+    return { skip: false, label: 'VPN', order: 2 };
+  }
+  if (/ethernet/i.test(n)) return { skip: false, label: 'Ethernet', order: 3 };
+  return { skip: false, label: n || 'Jaringan', order: 4 };
+}
+
+function listShareOrigins() {
+  if (HOST === '127.0.0.1' || HOST === '::1') return [];
+  if (!IS_WILDCARD_HOST) {
+    return [{ label: 'Jaringan', iface: HOST, ip: HOST, origin: `http://${HOST}:${PORT}` }];
+  }
+  const all = [];
+  for (const [iface, list] of Object.entries(os.networkInterfaces())) {
+    const info = classifyNetworkInterface(iface);
     for (const i of list || []) {
-      if ((i.family === 'IPv4' || i.family === 4) && !i.internal && i.address) ips.push(i.address);
+      if ((i.family === 'IPv4' || i.family === 4) && !i.internal && i.address) {
+        all.push({
+          label: info.label,
+          iface,
+          ip: i.address,
+          origin: `http://${i.address}:${PORT}`,
+          skip: info.skip,
+          order: info.order,
+        });
+      }
     }
   }
+  const primary = all.filter((x) => !x.skip);
+  const chosen = primary.length ? primary : all;
+  chosen.sort((a, b) => a.order - b.order || a.ip.localeCompare(b.ip));
+  const seen = new Set();
+  return chosen
+    .filter((x) => {
+      if (seen.has(x.origin)) return false;
+      seen.add(x.origin);
+      return true;
+    })
+    .map(({ label, iface, ip, origin }) => ({ label, iface, ip, origin }));
+}
+
+function pickDefaultShareOrigin(origins) {
+  if (!origins.length) return null;
   const pref =
-    ips.find((ip) => ip.startsWith('192.168.')) ||
-    ips.find((ip) => ip.startsWith('10.')) ||
-    ips.find((ip) => /^172\.(1[6-9]|2\d|3[01])\./.test(ip)) ||
-    ips[0];
-  return pref ? `http://${pref}:${PORT}` : null;
-})();
+    origins.find((x) => x.ip.startsWith('192.168.')) ||
+    origins.find((x) => x.ip.startsWith('10.')) ||
+    origins.find((x) => /^172\.(1[6-9]|2\d|3[01])\./.test(x.ip)) ||
+    origins[0];
+  return pref ? pref.origin : null;
+}
+
+const HOST_NAMES = getAllowedHostState().hostNames;
+const SHARE_ORIGIN = pickDefaultShareOrigin(listShareOrigins());
 
 const escapeHtml = (s) =>
   String(s)
@@ -474,7 +535,7 @@ function formatNoteContent(meta, content) {
 // Simpan catatan dari editor. Hanya dari halaman aplikasi ini (cek Origin + header khusus).
 function handleSave(req, res, url) {
   const origin = req.headers.origin;
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return sendJson(res, 403, { error: 'Origin tidak diizinkan' });
+  if (origin && !isAllowedOrigin(origin)) return sendJson(res, 403, { error: 'Origin tidak diizinkan' });
   if (req.headers['x-requested-with'] !== 'ai-note') return sendJson(res, 403, { error: 'Permintaan tidak valid' });
 
   const rel = url.searchParams.get('path');
@@ -606,7 +667,7 @@ function markedTasks(body) {
 // Ubah satu checkbox langsung di file .md. Tidak menulis riwayat versi (riwayat hanya lewat editor).
 function handleToggleTask(req, res) {
   const origin = req.headers.origin;
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return sendJson(res, 403, { error: 'Origin tidak diizinkan' });
+  if (origin && !isAllowedOrigin(origin)) return sendJson(res, 403, { error: 'Origin tidak diizinkan' });
   if (req.headers['x-requested-with'] !== 'ai-note') return sendJson(res, 403, { error: 'Permintaan tidak valid' });
 
   const chunks = [];
@@ -687,7 +748,7 @@ function handleToggleTask(req, res) {
 // Render Markdown untuk preview di editor (isi belum disimpan, tidak menyentuh file).
 function handlePreview(req, res) {
   const origin = req.headers.origin;
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return sendJson(res, 403, { error: 'Origin tidak diizinkan' });
+  if (origin && !isAllowedOrigin(origin)) return sendJson(res, 403, { error: 'Origin tidak diizinkan' });
   if (req.headers['x-requested-with'] !== 'ai-note') return sendJson(res, 403, { error: 'Permintaan tidak valid' });
 
   const chunks = [];
@@ -724,7 +785,7 @@ const TRASH = '_trash';
 
 function guardMutation(req, res) {
   const origin = req.headers.origin;
-  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+  if (origin && !isAllowedOrigin(origin)) {
     sendJson(res, 403, { error: 'Origin tidak diizinkan' });
     return false;
   }
@@ -2635,7 +2696,7 @@ const PUBLIC_WHEN_LOGGED_OUT = new Set([
 
 function guardAuthRequest(req, res) {
   const origin = req.headers.origin;
-  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+  if (origin && !isAllowedOrigin(origin)) {
     sendJson(res, 403, { error: 'Origin tidak diizinkan' });
     return false;
   }
@@ -3010,7 +3071,7 @@ const GUEST_BLOCKED_POST = new Set([
 
 const server = http.createServer((req, res) => {
   try {
-    if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) return sendText(res, 403, 'Forbidden');
+    if (!isAllowedHost(req.headers.host)) return sendText(res, 403, 'Forbidden');
     const url = new URL(req.url, `http://${req.headers.host}`);
     const p = url.pathname;
 
@@ -3105,7 +3166,11 @@ const server = http.createServer((req, res) => {
       return readJsonBody(req, res, (body) => {
         const rel = typeof body.path === 'string' ? body.path : '';
         const full = resolveNote(rel);
-        if (!full || !fs.existsSync(full)) return sendJson(res, 404, { error: 'Catatan tidak ditemukan' });
+        if (body.publish) {
+          if (!full || !fs.existsSync(full)) return sendJson(res, 404, { error: 'Catatan tidak ditemukan' });
+        } else if (!rel) {
+          return sendJson(res, 400, { error: 'Path tidak valid' });
+        }
         const st = body.publish ? Pub.publish(rel) : Pub.unpublish(rel);
         return sendJson(res, 200, {
           ok: true,
@@ -3116,6 +3181,23 @@ const server = http.createServer((req, res) => {
       });
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'Method Not Allowed');
+
+    if (p === '/api/publish/list') {
+      const items = Pub.listAll().map((item) => {
+        const full = resolveNote(item.path);
+        const exists = !!(full && fs.existsSync(full));
+        let title = path.basename(item.path, '.md');
+        if (exists) {
+          try {
+            const raw = fs.readFileSync(full, 'utf8');
+            const m = /^#\s+(.+)$/m.exec(raw);
+            if (m) title = m[1].trim();
+          } catch {}
+        }
+        return { ...item, title, exists };
+      });
+      return sendJson(res, 200, { ok: true, items });
+    }
 
     if (p === '/api/publish') {
       const rel = url.searchParams.get('path') || '';
@@ -3142,7 +3224,17 @@ const server = http.createServer((req, res) => {
     if (p === '/api/recordings/files/text') return handleRecordingFileTextGet(req, res, url);
     if (p === '/api/recordings/files/download') return handleRecordingFileDownload(req, res, url);
 
-    if (p === '/api/settings') return sendJson(res, 200, { imageResize: SETTINGS.imageResize === true, notesDir: ROOT, recordingsDir: RECORDINGS_DIR, sep: path.sep, shareOrigin: SHARE_ORIGIN });
+    if (p === '/api/settings') {
+      const shareOrigins = listShareOrigins();
+      return sendJson(res, 200, {
+        imageResize: SETTINGS.imageResize === true,
+        notesDir: ROOT,
+        recordingsDir: RECORDINGS_DIR,
+        sep: path.sep,
+        shareOrigin: pickDefaultShareOrigin(shareOrigins),
+        shareOrigins,
+      });
+    }
 
     if (p === '/api/tree') {
       const { notes, dirs } = scan();
