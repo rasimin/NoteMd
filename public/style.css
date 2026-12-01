@@ -324,8 +324,8 @@ a.card:hover { background: hsl(var(--accent)); }
   align-items: center;
   gap: 0.25rem;
 }
-.code-block pre { margin: 0; padding: 1rem; overflow-x: auto; }
-.code-block pre code { font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.6; background: none; padding: 0; }
+.code-block pre { margin: 0; padding: 0.5rem 0.875rem; overflow-x: auto; line-height: 1.2; }
+.code-block pre code { font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.2; background: none; padding: 0; }
 
 .prose table { display: block; width: 100%; overflow-x: auto; margin: 1.5rem 0 0; border-collapse: collapse; font-size: 0.875rem; }
 .prose th, .prose td { padding: 0.5rem 1rem; border: 1px solid hsl(var(--border)); text-align: left; vertical-align: top; }
@@ -1133,9 +1133,9 @@ html.dark .visual {
 .visual [class*="_codeMirrorToolbar_"] [class*="_selectTrigger_"] { font-family: var(--font-mono); font-size: 0.6875rem; letter-spacing: 0.02em; }
 .visual [class*="_codeMirrorWrapper_"] .cm-editor { background: transparent !important; border-radius: 0; outline: none; }
 .visual [class*="_codeMirrorWrapper_"] .cm-gutters { display: none; }
-.visual [class*="_codeMirrorWrapper_"] .cm-scroller { font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.65; }
-.visual [class*="_codeMirrorWrapper_"] .cm-content { padding: 0.75rem 1rem; caret-color: hsl(var(--foreground)); }
-.visual [class*="_codeMirrorWrapper_"] .cm-line { padding: 0; }
+.visual [class*="_codeMirrorWrapper_"] .cm-scroller { font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.4 !important; }
+.visual [class*="_codeMirrorWrapper_"] .cm-content { padding: 0.625rem 0.875rem; caret-color: hsl(var(--foreground)); }
+.visual [class*="_codeMirrorWrapper_"] .cm-line { padding: 0; line-height: 1.4 !important; }
 html.dark .visual [class*="_codeMirrorWrapper_"] .cm-line { color: var(--c-name); }
 .visual [class*="_codeMirrorWrapper_"] .cm-activeLine { background: transparent; }
 html.dark .visual .cm-line .\37C 1p { color: var(--c-kw); }
@@ -1338,7 +1338,7 @@ html.dark .visual .cm-line .\37C 23 { color: var(--c-str); }
 .viewer-body.is-pdf { background: #525659; }
 .viewer-pdf { display: block; width: 100%; height: 100%; border: 0; background: #525659; }
 .viewer-msg { padding: 3rem 1rem; text-align: center; font-size: 0.875rem; }
-.viewer-text { margin: 0; padding: 0.875rem 0 2rem; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 0.8125rem; line-height: 1.65; white-space: pre; tab-size: 4; counter-reset: ln; background: transparent; border: 0; }
+.viewer-text { margin: 0; padding: 0.875rem 0 2rem; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 0.8125rem; line-height: 1.4; white-space: pre; tab-size: 4; counter-reset: ln; background: transparent; border: 0; }
 .viewer-text > span { display: block; padding-right: 1.5rem; counter-increment: ln; }
 .viewer-text > span::before { content: counter(ln); display: inline-block; width: 3.25rem; padding-right: 1rem; text-align: right; color: hsl(var(--muted-foreground) / 0.55); user-select: none; }
 .viewer-text > span:hover { background: hsl(var(--foreground) / 0.035); }
@@ -1377,11 +1377,11 @@ html.dark .visual .cm-line .\37C 23 { color: var(--c-str); }
 .dark .code-overlay .viewer-body, .dark .viewer-body.code-body { background: hsl(var(--background)); }
 .codev-editor { display: grid; position: relative; min-width: max-content; min-height: 100%; }
 .codev-editor.wrap { min-width: 0; width: 100%; }
-.codev-pre, .codev-input { grid-area: 1 / 1; margin: 0; padding: 0.875rem 1.5rem 2rem 4.25rem; font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.65; letter-spacing: normal; word-spacing: normal; font-variant-ligatures: none; tab-size: 4; white-space: pre; border: 0; background: transparent; box-sizing: border-box; }
+.codev-pre, .codev-input { grid-area: 1 / 1; margin: 0; padding: 0.875rem 1.5rem 2rem 4.25rem; font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.4; letter-spacing: normal; word-spacing: normal; font-variant-ligatures: none; tab-size: 4; white-space: pre; border: 0; background: transparent; box-sizing: border-box; }
 .codev-editor.wrap .codev-pre, .codev-editor.wrap .codev-input { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
 .codev-pre { counter-reset: ln; pointer-events: none; user-select: none; }
 .codev-pre .hljs-strong { font-weight: inherit; }
-.codev-line { display: block; position: relative; min-height: 1.65em; padding: 0; counter-increment: ln; }
+.codev-line { display: block; position: relative; min-height: 1.4em; padding: 0; counter-increment: ln; }
 .codev-line::before { content: counter(ln); position: absolute; left: -4.25rem; top: 0; width: 3.25rem; text-align: right; color: hsl(var(--muted-foreground) / 0.55); user-select: none; }
 .codev-line:empty::after { content: "\00a0"; }
 .codev-input { width: 100%; height: 100%; overflow: hidden; resize: none; outline: none; color: transparent; caret-color: hsl(var(--foreground)); }

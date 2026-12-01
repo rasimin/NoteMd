@@ -165,7 +165,7 @@ const escapeHtml = (s) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-// HTML mentah di dalam Markdown ditampilkan sebagai teks, tidak dieksekusi.
+// HTML mentah di dalam Markdown ditampilkan sebagai teks, kecuali tag <br> / <br/> untuk ganti baris (mis. di dalam tabel).
 // Folder catatan yang sedang di-render (untuk alamat gambar relatif). Array bagian path.
 let renderDir = null;
 let taskCounter = null; // null: checkbox hanya tampilan; angka: checkbox bisa diklik (diberi data-task)
@@ -318,7 +318,9 @@ marked.use({
       return `<a href="${escapeHtml(src)}"${t}>${inner}</a>`;
     },
     html(h) {
-      return escapeHtml(typeof h === 'string' ? h : (h && h.text) || '');
+      const raw = typeof h === 'string' ? h : (h && h.text) || '';
+      if (/^<br\s*\/?>$/i.test(raw.trim())) return '<br>';
+      return escapeHtml(raw);
     },
     // Checkbox daftar tugas. Di tampilan baca diberi nomor urut (data-task) agar bisa diceklis tanpa mode Edit.
     checkbox(checked) {
