@@ -12,6 +12,9 @@
 //   daftarKode(conn, jenis) -> [{ objek, diubah }]        jenis: 'sp' | 'view' | 'fungsi'
 //   definisiKode(conn, jenis, nama) -> [{ objek, definisi }]
 //   query(conn, sql, { maks }) -> [{ kolom:[nama], baris:[[nilai]], terpotong }]
+//   semuaKolom(conn) -> [{ objek, jenis, no, nama, tipe, nullable, ket, bawaan }]     (db.js diff)
+//   semuaKode(conn, jenis) -> [{ objek, definisi }]                                   (db.js diff)
+//   kutip(nama) -> nama yang aman dipakai di SELECT, mis. [dbo].[Tabel]                (db.js diff --data)
 
 function muat() {
   try {
@@ -179,6 +182,38 @@ async function definisiKode(conn, jenis, nama) {
     ORDER BY s.name`, { nama: n, skema });
 }
 
+// Semua kolom tabel & view sekaligus (untuk db.js diff).
+async function semuaKolom(conn) {
+  return ambil(conn, `
+    SELECT s.name + '.' + o.name AS objek, CASE o.type WHEN 'V' THEN 'view' ELSE 'tabel' END AS jenis,
+      c.column_id AS no, c.name AS nama, ${TIPE} AS tipe,
+      CASE WHEN c.is_nullable = 1 THEN 'NULL' ELSE 'NOT NULL' END AS nullable,
+      CASE WHEN c.is_identity = 1 THEN 'identity' WHEN c.is_computed = 1 THEN 'computed' ELSE '' END AS ket,
+      ISNULL(dc.definition, '') AS bawaan
+    FROM sys.columns c
+    JOIN sys.objects o ON o.object_id = c.object_id
+    JOIN sys.schemas s ON s.schema_id = o.schema_id
+    JOIN sys.types ty ON ty.user_type_id = c.user_type_id
+    LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id
+    WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V')
+    ORDER BY 1, c.column_id`);
+}
+
+// Semua definisi kode satu jenis sekaligus (untuk db.js diff).
+async function semuaKode(conn, jenis) {
+  const tipe = JENIS_KODE[jenis];
+  return ambil(conn, `
+    SELECT s.name + '.' + o.name AS objek, m.definition AS definisi
+    FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
+    LEFT JOIN sys.sql_modules m ON m.object_id = o.object_id
+    WHERE o.is_ms_shipped = 0 AND o.type IN (${tipe.map((t) => `'${t}'`).join(',')}) ORDER BY 1`);
+}
+
+// Kutip nama objek/kolom untuk dipakai di SELECT buatan db.js diff (nama sudah dicocokkan dengan skema).
+function kutip(nama) {
+  return String(nama).split('.').map((p) => '[' + p.replace(/]/g, ']]') + ']').join('.');
+}
+
 // Jalankan query dengan streaming; berhenti setelah `maks` baris per hasil supaya tabel besar tidak memenuhi memori.
 function query(conn, text, { maks = 100 } = {}) {
   return new Promise((resolve, reject) => {
@@ -208,4 +243,4 @@ function query(conn, text, { maks = 100 } = {}) {
   });
 }
 
-module.exports = { jenis: 'sqlserver', connect, tutup, info, daftarTabel, detailObjek, cari, daftarKode, definisiKode, query };
+module.exports = { jenis: 'sqlserver', connect, tutup, info, daftarTabel, detailObjek, cari, daftarKode, definisiKode, semuaKolom, semuaKode, kutip, query };

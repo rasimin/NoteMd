@@ -12,13 +12,22 @@
 //   node ../APP/db.js skema  <nama> --view [nama]            daftar view / definisinya
 //   node ../APP/db.js skema  <nama> --fungsi [nama]          daftar fungsi / definisinya
 //   node ../APP/db.js query  <nama> "SELECT ..." [--file x.sql] [--maks 100] [--lebar 200] [--json]
+//   node ../APP/db.js diff   <nama-A> <nama-B>                ringkasan beda tabel/kolom, SP, view, fungsi (A = acuan, B = pembanding)
+//   node ../APP/db.js diff   <A> <B> --struktur               hanya tabel & kolom (tanpa SP/view/fungsi)
+//   node ../APP/db.js diff   <A> <B> --tabel dbo.Nama         kolom, indeks, FK satu tabel (boleh diulang)
+//   node ../APP/db.js diff   <A> <B> --sp [nama,nama2] [--persis]   daftar SP yang beda / diff baris definisinya
+//                            (--view / --fungsi sama; spasi & huruf besar-kecil diabaikan kecuali --persis)
+//   node ../APP/db.js diff   <A> <B> --data dbo.Nama --kunci Kol1,Kol2 [--kolom KolX,KolY] [--where "..."] [--batas 200000]
+//                            baris yang hanya ada di A / di B / nilainya beda. Tanpa --kolom: semua kolom yang ada di keduanya
+//                            (kecuali tipe besar/biner/rowversion). --where berlaku di A dan B.
 //   Tambah --keluar <berkas> pada perintah apa pun: hasil disimpan ke berkas (UTF-8), terminal hanya menampilkan ringkasan.
 // Koneksi ke lingkungan prod wajib memakai --izinkan-prod (hanya bila Rasimin memintanya).
 const fs = require('fs');
 const path = require('path');
 const dbl = require('./db-lib');
+const dbDiff = require('./db-diff');
 
-const NILAI = new Set(['client', 'env', 'cari', 'file', 'maks', 'lebar', 'keluar']);
+const NILAI = new Set(['client', 'env', 'cari', 'file', 'maks', 'lebar', 'keluar', 'data', 'kunci', 'kolom', 'where', 'batas']);
 const NILAI_OPSIONAL = new Set(['sp', 'view', 'fungsi']);
 const ULANG = new Set(['tabel']);
 
@@ -88,6 +97,7 @@ async function main() {
 
   const { koneksi: daftar, galat } = dbl.muatKoneksi();
   if (cmd === 'koneksi') return cetakKoneksi(daftar, galat, pos[1], o);
+  if (cmd === 'diff') return diff(pos, o, daftar);
   if (!['uji', 'skema', 'query'].includes(cmd)) bantuan(1);
 
   const k = pilih(pos[1], o, daftar);
@@ -136,6 +146,39 @@ async function main() {
     gagal('Galat: ' + dbl.samarkan(e.message, k), 6);
   } finally {
     await driver.tutup(conn);
+  }
+}
+
+async function diff(pos, o, daftar) {
+  if (!pos[1] || !pos[2]) gagal('Pemakaian: node ../APP/db.js diff <nama-A> <nama-B> [--struktur] [--tabel x] [--sp [nama]] [--data x --kunci k]', 1);
+  const ka = pilih(pos[1], o, daftar);
+  const kb = pilih(pos[2], o, daftar);
+  for (const k of [ka, kb]) {
+    if (k.lingkungan === 'prod' && !o['izinkan-prod']) {
+      gagal(`Koneksi "${k.nama}" adalah PROD. Jalankan hanya bila Rasimin memintanya, dengan menambah --izinkan-prod.`, 3);
+    }
+  }
+  const maks = Math.min(Math.max(parseInt(o.maks, 10) || 100, 1), 5000);
+  const sisi = [];
+  try {
+    for (const k of [ka, kb]) {
+      const driver = muatDriver(k.jenis);
+      if (!driver.semuaKolom || !driver.semuaKode || !driver.kutip) gagal(`Driver "${k.jenis}" belum mendukung diff.`);
+      let conn;
+      try {
+        conn = await driver.connect(k);
+      } catch (e) {
+        gagal(`Gagal konek ke ${k.nama} (${k.server}/${k.database}): ${dbl.samarkan(e.message, k)}`, 5);
+      }
+      sisi.push({ k, driver, conn });
+      const i = await driver.info(conn);
+      console.log(`# ${sisi.length === 1 ? 'A' : 'B'}: ${k.nama} [${k.lingkungan || '-'}] ${i.server} / ${i.db} sebagai ${i.login}`);
+    }
+    await dbDiff.jalankan(sisi[0], sisi[1], o, maks);
+  } catch (e) {
+    gagal('Galat: ' + dbl.samarkan(dbl.samarkan(e.message, ka), kb), 6);
+  } finally {
+    for (const s of sisi) await s.driver.tutup(s.conn);
   }
 }
 
