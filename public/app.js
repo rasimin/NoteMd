@@ -7204,28 +7204,17 @@
           e.preventDefault();
           e.stopPropagation();
           if (!currentRel || openBtn.disabled) return;
-          openBtn.disabled = true;
-          try {
-            const res = await fetch('/api/attachment/reveal', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ai-note' },
-              body: JSON.stringify({ file: currentRel }),
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-              await AppDialog.alert({
-                type: 'error',
-                title: 'File tidak ditemukan',
-                message: data.error || 'File atau folder lokasi tidak ditemukan.',
-              });
-            } else {
-              hideNow();
-            }
-          } catch {
-            toast('Failed to open folder location');
-          } finally {
-            openBtn.disabled = false;
-          }
+          // Server berjalan sebagai Windows Service (Session 0), jadi Explorer yang dibukanya tidak tampil.
+          // Folder dibuka lewat protokol ainote-open:// yang ditangani open-helper.js di sesi user
+          // (daftarkan sekali dengan register-protocol.bat).
+          const a = document.createElement('a');
+          a.href = 'ainote-open://reveal?file=' + encodeURIComponent(currentRel);
+          a.rel = 'noopener';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          hideNow();
+          toast('Membuka folder... Jika tidak muncul, jalankan register-protocol.bat di folder APP.');
         });
       }
       document.body.appendChild(pop);
