@@ -31,9 +31,10 @@
           </span>
         </a>
       </div>
-      <div class="tree-toolbar">
-        <span class="muted">Daftar catatan</span>
-        <span class="tree-tools">
+      <div class="tree-toolbar" id="tree-toolbar">
+        <span class="muted" id="tree-toolbar-label">Daftar catatan</span>
+        <span class="tree-tools" id="tree-tools">
+          <button class="icon-btn" id="tree-filter-btn" type="button" title="Filter nama file & folder" aria-label="Filter nama file & folder"></button>
           <button class="icon-btn" id="reset-width" type="button" title="Kembalikan lebar sidebar ke default" aria-label="Kembalikan lebar sidebar ke default" hidden></button>
           <button class="icon-btn" id="expand-all" type="button" title="Buka semua folder" aria-label="Buka semua folder"></button>
           <button class="icon-btn" id="collapse-all" type="button" title="Tutup semua folder" aria-label="Tutup semua folder"></button>
@@ -46,6 +47,11 @@
             </div>
           </span>
         </span>
+        <div class="tree-filter-bar" id="tree-filter-bar" hidden>
+          <span class="tree-filter-icon" id="tree-filter-icon"></span>
+          <input id="tree-filter-input" type="text" placeholder="Cari nama file / folder..." autocomplete="off" spellcheck="false" aria-label="Filter nama file dan folder">
+          <button class="icon-btn" id="tree-filter-close" type="button" title="Tutup filter (Esc)" aria-label="Tutup filter"></button>
+        </div>
       </div>
       <nav class="tree" id="tree" aria-label="Daftar catatan"></nav>
       <div class="sidebar-footer">

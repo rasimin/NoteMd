@@ -91,6 +91,7 @@
   let lastSnapshot = '';
   const nodeIndex = new Map();
   let currentPath = '';
+  let treeFilter = '';
   let editing = null; // { path, dirty, saving, version, editor }
   let activeViewerCleanup = null; // pembersih penampil lampiran aktif saat pindah halaman
   let pendingScroll = null; // posisi scroll yang dipulihkan saat kembali/maju
@@ -335,27 +336,60 @@
       const active = node.path === currentPath ? ' active' : '';
       return `<div class="tree-row" draggable="${dragAttr}" data-type="file" data-path="${p}"><a class="tree-item tree-file${active}" style="--depth:${depth}" href="${hashFor(node.path)}" title="${p}" draggable="false">${icon('file')}<span class="label">${esc(node.title || node.name)}</span></a>${rowActions(node)}</div>`;
     }
-    const open = !collapsed.has(node.path);
+    const open = node._forceOpen ? true : !collapsed.has(node.path);
     const dirActive = node.path === currentPath ? ' active' : '';
     const children = node.children.map((c) => renderNode(c, depth + 1)).join('');
     return `<div class="tree-group"><div class="tree-row" draggable="${dragAttr}" data-type="dir" data-path="${p}"><button type="button" class="tree-item tree-dir${dirActive}" style="--depth:${depth}" data-dir="${p}" aria-expanded="${open}"><span class="chev">${icon('chevron')}</span>${icon('folder')}<span class="label">${esc(node.name)}</span><span class="count">${countFiles(node)}</span></button>${rowActions(node)}</div><div class="tree-children"${open ? '' : ' hidden'}>${children}</div></div>`;
   }
 
-  function renderTree() {
+  function filterTreeNode(node, q) {
+    const nameMatch = String(node.name || '').toLowerCase().includes(q);
+    if (node.type === 'file') {
+      const titleMatch = node.title && String(node.title).toLowerCase().includes(q);
+      return nameMatch || titleMatch ? node : null;
+    }
+    if (nameMatch) return node;
+    const filteredChildren = [];
+    for (const c of node.children || []) {
+      const fc = filterTreeNode(c, q);
+      if (fc) filteredChildren.push(fc);
+    }
+    return filteredChildren.length ? { ...node, children: filteredChildren, _forceOpen: true } : null;
+  }
+
+  function renderTree(animate = false) {
     if (!rootNode) return;
     if (!rootNode.children.length) {
       el.tree.innerHTML = '<div class="empty">Belum ada catatan.</div>';
       return;
     }
-    el.tree.innerHTML = rootNode.children.map((c) => renderNode(c, 0)).join('');
+    const items = treeFilter
+      ? rootNode.children.map((c) => filterTreeNode(c, treeFilter)).filter(Boolean)
+      : rootNode.children;
+    if (!items.length) {
+      el.tree.innerHTML = '<div class="empty">Tidak ada file atau folder yang cocok.</div>';
+      if (animate && window.gsap) {
+        const emptyEl = el.tree.querySelector('.empty');
+        if (emptyEl) gsap.fromTo(emptyEl, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,transform' });
+      }
+      return;
+    }
+    el.tree.innerHTML = items.map((c) => renderNode(c, 0)).join('');
+    if (animate && window.gsap) {
+      const visibleRows = [...el.tree.querySelectorAll('.tree-row')].filter((r) => !r.closest('.tree-children[hidden]'));
+      const animRows = visibleRows.length > 35 ? visibleRows.slice(0, 35) : visibleRows;
+      if (animRows.length) {
+        gsap.killTweensOf(animRows);
+        gsap.fromTo(
+          animRows,
+          { opacity: 0, x: -8, y: 3 },
+          { opacity: 1, x: 0, y: 0, duration: 0.22, stagger: 0.014, ease: 'power2.out', clearProps: 'opacity,transform' }
+        );
+      }
+    }
   }
   window.renderNoteTree = () => {
-    if (!rootNode) return;
-    if (!rootNode.children.length) {
-      el.tree.innerHTML = '<div class="empty">Belum ada catatan.</div>';
-      return;
-    }
-    el.tree.innerHTML = rootNode.children.map((c) => renderNode(c, 0)).join('');
+    renderTree();
     updateTreeActive();
   };
 
@@ -3380,15 +3414,55 @@
     });
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
+  const CODE_EXT_MAP = {
+    teks: 'txt', text: 'txt', plaintext: 'txt', koneksi: 'txt',
+    javascript: 'js', js: 'js', jsx: 'jsx',
+    typescript: 'ts', ts: 'ts', tsx: 'tsx',
+    python: 'py', py: 'py',
+    csharp: 'cs', 'c#': 'cs', cs: 'cs',
+    cplusplus: 'cpp', 'c++': 'cpp', cpp: 'cpp',
+    powershell: 'ps1', ps1: 'ps1', pwsh: 'ps1',
+    bash: 'sh', sh: 'sh', zsh: 'sh', shell: 'sh',
+    markdown: 'md', md: 'md',
+    yaml: 'yml', yml: 'yml',
+    batch: 'bat', cmd: 'bat', bat: 'bat',
+    ruby: 'rb', rb: 'rb',
+    rust: 'rs', rs: 'rs',
+    golang: 'go', go: 'go',
+    kotlin: 'kt', kt: 'kt',
+    mermaid: 'mmd',
+  };
+
+  function codeDownloadExt(lang) {
+    const raw = String(lang || '').trim().toLowerCase();
+    if (!raw) return 'txt';
+    if (CODE_EXT_MAP[raw]) return CODE_EXT_MAP[raw];
+    if (/^[a-z0-9]{1,8}$/.test(raw)) return raw;
+    return 'txt';
+  }
+
+  function defaultCodeFilename(notePath, lang) {
+    const rawName = notePath ? notePath.split('/').pop() : '';
+    const base = rawName.replace(/\.md$/i, '') || 'kode';
+    return `${base}.${codeDownloadExt(lang)}`;
+  }
+
   function enhanceProse(root, notePath, opts = {}) {
-    // Blok kode: tambahkan header dan tombol salin.
+    // Blok kode: tambahkan header, tombol unduh, dan tombol salin.
     root.querySelectorAll('pre').forEach((pre) => {
       const code = pre.querySelector('code');
       const cls = code && [...code.classList].find((c) => c.startsWith('language-'));
       const lang = cls ? cls.replace('language-', '') : 'teks';
       const wrap = document.createElement('div');
       wrap.className = 'code-block';
-      wrap.innerHTML = `<div class="code-head"><span>${esc(lang)}</span><button type="button" class="btn btn-ghost btn-sm" data-copy>${icon('copy')}<span>Salin</span></button></div>`;
+      wrap.dataset.lang = lang;
+      if (notePath) wrap.dataset.notePath = notePath;
+      wrap.innerHTML =
+        `<div class="code-head"><span>${esc(lang)}</span>` +
+        `<span class="code-actions">` +
+        `<button type="button" class="btn btn-ghost btn-sm" data-download>${icon('download')}<span>Download</span></button>` +
+        `<button type="button" class="btn btn-ghost btn-sm" data-copy>${icon('copy')}<span>Salin</span></button>` +
+        `</span></div>`;
       pre.parentNode.insertBefore(wrap, pre);
       wrap.appendChild(pre);
       if (opts.mermaid && lang === 'mermaid') {
@@ -3402,7 +3476,7 @@
           '<button type="button" data-mmz="reset" class="mm-zoom-label" title="Klik untuk kembali ke 75%"></button>' +
           '<button type="button" data-mmz="in" title="Perbesar" aria-label="Perbesar">+</button></span>';
         ctrl.querySelector('.mm-zoom-label').textContent = Math.round(mmScale * 100) + '%';
-        head.insertBefore(ctrl, head.querySelector('[data-copy]'));
+        head.insertBefore(ctrl, head.querySelector('.code-actions'));
         const view = document.createElement('div');
         view.className = 'mm-view';
         wrap.insertBefore(view, pre);
@@ -4290,6 +4364,37 @@
   }
 
   el.content.addEventListener('click', async (e) => {
+    const dlBtn = e.target.closest('[data-download]');
+    if (dlBtn) {
+      const block = dlBtn.closest('.code-block');
+      const code = block ? block.querySelector('code') : null;
+      const text = code ? code.textContent : '';
+      const lang = block ? block.dataset.lang : 'teks';
+      const notePath = (block && block.dataset.notePath) || (editing && editing.path) || currentPath || '';
+      const defName = defaultCodeFilename(notePath, lang);
+      const inputName = await AppDialog.prompt({
+        title: 'Download kode',
+        message: 'Masukkan nama file yang akan diunduh.',
+        label: 'Nama file',
+        value: defName,
+        placeholder: defName,
+        confirmLabel: 'Download',
+        cancelLabel: 'Batal',
+      });
+      if (inputName === null) return;
+      const cleanName = inputName.trim().replace(/[\\/:*?"<>|]+/g, '-');
+      if (!cleanName) return;
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = cleanName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      toast('File diunduh: ' + cleanName);
+      return;
+    }
     const btn = e.target.closest('[data-copy]');
     if (!btn) return;
     const code = btn.closest('.code-block').querySelector('code');
@@ -4941,7 +5046,7 @@
 
   // Lebar sidebar bisa diseret. Tersimpan; tombol reset muncul bila lebarnya bukan default.
   (function setupSidebarResize() {
-    const DEFAULT_W = 272; // 17rem
+    const DEFAULT_W = 336; // 21rem
     const MIN_W = 200;
     const handle = $('#sidebar-resizer');
     const resetBtn = $('#reset-width');
@@ -4997,6 +5102,86 @@
       if (width !== DEFAULT_W && width > maxW()) apply(maxW(), false);
     });
   })();
+
+  // Filter nama file & folder di sidebar
+  const treeFilterBtn = $('#tree-filter-btn');
+  const treeToolbarLabel = $('#tree-toolbar-label');
+  const treeTools = $('#tree-tools');
+  const treeFilterBar = $('#tree-filter-bar');
+  const treeFilterInput = $('#tree-filter-input');
+  const treeFilterClose = $('#tree-filter-close');
+  treeFilterBtn.innerHTML = icon('search');
+  $('#tree-filter-icon').innerHTML = icon('search');
+  treeFilterClose.innerHTML = icon('close');
+
+  function openTreeFilter() {
+    if (window.gsap) gsap.killTweensOf([treeFilterBar, treeToolbarLabel, treeTools]);
+    treeToolbarLabel.hidden = true;
+    treeTools.hidden = true;
+    treeFilterBar.hidden = false;
+    if (window.gsap) {
+      gsap.fromTo(
+        treeFilterBar,
+        { opacity: 0, x: 14, scaleX: 0.92, transformOrigin: 'right center' },
+        { opacity: 1, x: 0, scaleX: 1, duration: 0.24, ease: 'power3.out', clearProps: 'opacity,transform' }
+      );
+    }
+    treeFilterInput.focus();
+    treeFilterInput.select();
+  }
+
+  function finishCloseTreeFilter() {
+    treeFilterBar.hidden = true;
+    treeToolbarLabel.hidden = false;
+    treeTools.hidden = false;
+    if (window.gsap) {
+      gsap.set(treeFilterBar, { clearProps: 'opacity,transform' });
+      gsap.fromTo(
+        [treeToolbarLabel, treeTools],
+        { opacity: 0, x: -6 },
+        { opacity: 1, x: 0, duration: 0.2, ease: 'power2.out', clearProps: 'opacity,transform' }
+      );
+    }
+    if (treeFilter || treeFilterInput.value) {
+      treeFilter = '';
+      treeFilterInput.value = '';
+      renderTree(true);
+      updateTreeActive();
+    }
+    treeFilterBtn.focus();
+  }
+
+  function closeTreeFilter() {
+    if (treeFilterBar.hidden) return;
+    if (window.gsap) {
+      gsap.killTweensOf([treeFilterBar, treeToolbarLabel, treeTools]);
+      gsap.to(treeFilterBar, {
+        opacity: 0,
+        x: 10,
+        scaleX: 0.94,
+        transformOrigin: 'right center',
+        duration: 0.16,
+        ease: 'power2.in',
+        onComplete: finishCloseTreeFilter,
+      });
+    } else {
+      finishCloseTreeFilter();
+    }
+  }
+
+  treeFilterBtn.addEventListener('click', openTreeFilter);
+  treeFilterClose.addEventListener('click', closeTreeFilter);
+  treeFilterInput.addEventListener('input', () => {
+    treeFilter = treeFilterInput.value.trim().toLowerCase();
+    renderTree(true);
+    updateTreeActive();
+  });
+  treeFilterInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeTreeFilter();
+    }
+  });
 
   // Buka / tutup semua folder di sidebar dengan GSAP
   $('#expand-all').innerHTML = icon('chevronsUpDown');
