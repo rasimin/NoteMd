@@ -2,6 +2,7 @@
 node_modules/
 auth.json
 published.json
+bookmarks.json
 mcp/mcp-secret.json
 daemon/
 *.log

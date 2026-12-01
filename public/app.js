@@ -58,6 +58,8 @@
     mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
     zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
     chart: '<path d="M3 3v18h18"/><path d="M7 16v-3"/><path d="M12 16V8"/><path d="M17 16v-6"/>',
+    bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+    move: '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>',
   };
   const icon = (name, cls = '') =>
     `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -101,6 +103,10 @@
   const isReadOnly = () => !!authInfo.readOnly;
   window.isReadOnlyUser = isReadOnly;
   const collapsed = new Set(JSON.parse(store.get('collapsed', '[]')));
+  let bookmarkItems = [];
+  const bookmarkSet = new Set();
+  const isBookmarked = (p) => bookmarkSet.has(p);
+  let sidebarBookmarkMode = store.get('sidebarBookmarkMode', '0') === '1';
 
   const el = {
     sidebar: $('#sidebar'),
@@ -280,6 +286,7 @@
   async function loadTree() {
     const data = await fetchJson('/api/tree');
     const snapshot = JSON.stringify(data.tree);
+    const hadSnapshot = !!lastSnapshot;
     const changed = snapshot !== lastSnapshot;
     lastSnapshot = snapshot;
     rootNode = data.tree;
@@ -289,6 +296,7 @@
     el.count.textContent = `${total} catatan`;
     updateTrashBadge(data.trash || 0);
     renderTree();
+    if (changed && hadSnapshot) loadBookmarks().catch(() => {});
     return changed;
   }
 
@@ -334,11 +342,14 @@
             ['new-note', 'filePlus', 'Catatan baru', 'Buat catatan baru di folder ini'],
             ['new-folder', 'folderPlus', 'Folder baru', 'Buat subfolder di dalam folder ini'],
             ['rename', 'pencil', 'Ganti nama folder', 'Ubah nama folder, lampiran ikut diganti'],
+            ['move', 'move', 'Pindahkan folder', 'Pindah folder ke lokasi lain, isinya ikut pindah'],
             ['delete', 'trash', 'Hapus folder', 'Pindahkan ke _trash, masih bisa dipulihkan', true],
           ]
         : [
+            ['toggle-bookmark', 'bookmark', isBookmarked(p) ? 'Hapus dari bookmark' : 'Tambah ke bookmark', isBookmarked(p) ? 'Keluarkan catatan ini dari daftar favorit' : 'Simpan catatan ini ke daftar favorit'],
             ['copy-link', 'link', 'Salin link', 'Bagikan link catatan ini di jaringan internal'],
             ['rename', 'pencil', 'Ganti nama file', 'Ubah nama file, lampiran ikut diganti'],
+            ['move', 'move', 'Pindahkan file', 'Pindah ke folder lain atau ubah nama'],
             ['delete', 'trash', 'Hapus catatan', 'Pindahkan ke _trash, masih bisa dipulihkan', true],
           ];
     const m = document.createElement('div');
@@ -369,9 +380,11 @@
       const act = b.dataset.act;
       closeRowMenu();
       if (act === 'copy-link') copyShareLink(p);
+      else if (act === 'toggle-bookmark') toggleBookmark(p);
       else if (act === 'new-note') actionNewNote(p);
       else if (act === 'new-folder') actionNewFolder(p);
       else if (act === 'rename') actionRename(p);
+      else if (act === 'move') actionMoveDialog(p);
       else if (act === 'delete') actionDelete(p);
     });
     document.addEventListener('click', onRowMenuDoc, true);
@@ -409,7 +422,54 @@
     return filteredChildren.length ? { ...node, children: filteredChildren, _forceOpen: true } : null;
   }
 
+  function renderBookmarkTree(animate = false) {
+    const q = treeFilter;
+    const filtered = q
+      ? bookmarkItems.filter((it) => String(it.title || '').toLowerCase().includes(q) || String(it.path || '').toLowerCase().includes(q))
+      : bookmarkItems;
+    if (!filtered.length) {
+      el.tree.innerHTML = bookmarkItems.length
+        ? '<div class="empty">Tidak ada bookmark yang cocok.</div>'
+        : '<div class="empty">Belum ada catatan yang di-bookmark.</div>';
+      return;
+    }
+    const ro = isReadOnly();
+    el.tree.innerHTML = filtered
+      .map((it) => {
+        const p = esc(it.path);
+        const active = it.path === currentPath ? ' active' : '';
+        const folder = it.path.includes('/') ? it.path.slice(0, it.path.lastIndexOf('/')) : 'Akar catatan';
+        const href = it.exists ? hashFor(it.path) : '#/_bookmarks';
+        const missingBadge = it.exists ? '' : '<span class="tree-bm-badge">File tidak ada</span>';
+        const missingCls = it.exists ? '' : ' is-missing';
+        const removeBtn = ro
+          ? ''
+          : `<button type="button" class="icon-btn" data-act="unbookmark" data-path="${p}" title="Hapus dari bookmark" aria-label="Hapus dari bookmark">${icon('close')}</button>`;
+        const menuBtn = it.exists
+          ? `<button type="button" class="icon-btn" data-act="menu" data-path="${p}" title="Aksi catatan" aria-label="Aksi catatan" aria-haspopup="menu">${icon('more')}</button>`
+          : '';
+        const actions = removeBtn || menuBtn ? `<span class="row-actions">${removeBtn}${menuBtn}</span>` : '';
+        return `<div class="tree-row" draggable="false" data-type="file" data-path="${p}"><a class="tree-item tree-file tree-bm-item${active}${missingCls}" href="${href}" title="${p}" draggable="false">${icon('bookmark', 'tree-bm-icon')}<span class="tree-bm-text"><span class="label">${esc(it.title || it.path)}${missingBadge}</span><span class="tree-bm-path">${esc(folder)}</span></span></a>${actions}</div>`;
+      })
+      .join('');
+    if (animate && window.gsap) {
+      const animRows = [...el.tree.querySelectorAll('.tree-row')].slice(0, 35);
+      if (animRows.length) {
+        gsap.killTweensOf(animRows);
+        gsap.fromTo(
+          animRows,
+          { opacity: 0, x: -8, y: 3 },
+          { opacity: 1, x: 0, y: 0, duration: 0.22, stagger: 0.014, ease: 'power2.out', clearProps: 'opacity,transform' }
+        );
+      }
+    }
+  }
+
   function renderTree(animate = false) {
+    if (sidebarBookmarkMode) {
+      renderBookmarkTree(animate);
+      return;
+    }
     if (!rootNode) return;
     if (!rootNode.children.length) {
       el.tree.innerHTML = '<div class="empty">Belum ada catatan.</div>';
@@ -554,9 +614,11 @@
             <button type="button" class="sheet-btn" data-act="new-note">${icon('filePlus')}<span>Catatan baru di folder ini</span></button>
             <button type="button" class="sheet-btn" data-act="new-folder">${icon('folderPlus')}<span>Folder baru di sini</span></button>
             <button type="button" class="sheet-btn" data-act="rename">${icon('pencil')}<span>Ganti nama folder</span></button>
+            <button type="button" class="sheet-btn" data-act="move">${icon('move')}<span>Pindahkan folder</span></button>
             <button type="button" class="sheet-btn danger" data-act="delete">${icon('trash')}<span>Hapus folder</span></button>
           ` : `
             <button type="button" class="sheet-btn" data-act="rename">${icon('pencil')}<span>Ganti nama file</span></button>
+            <button type="button" class="sheet-btn" data-act="move">${icon('move')}<span>Pindahkan file</span></button>
             <button type="button" class="sheet-btn danger" data-act="delete">${icon('trash')}<span>Hapus catatan</span></button>
           `}
         </div>
@@ -605,6 +667,7 @@
       else if (act === 'new-note') actionNewNote(path);
       else if (act === 'new-folder') actionNewFolder(path);
       else if (act === 'rename') actionRename(path);
+      else if (act === 'move') actionMoveDialog(path);
       else if (act === 'delete') actionDelete(path);
       else if (act === 'open') location.hash = hashFor(path);
     });
@@ -706,9 +769,16 @@
         openRowMenu(act, p);
         return;
       }
+      if (act.dataset.act === 'unbookmark') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleBookmark(p, false);
+        return;
+      }
       if (act.dataset.act === 'new-note') actionNewNote(p);
       else if (act.dataset.act === 'new-folder') actionNewFolder(p);
       else if (act.dataset.act === 'rename') actionRename(p);
+      else if (act.dataset.act === 'move') actionMoveDialog(p);
       else if (act.dataset.act === 'delete') actionDelete(p);
       return;
     }
@@ -811,6 +881,10 @@
     }
     if (currentPath === '_published') {
       await renderPublishedPage();
+      return;
+    }
+    if (currentPath === '_bookmarks') {
+      await renderBookmarksPage();
       return;
     }
     if (currentPath === '_trash') {
@@ -948,6 +1022,10 @@
     }
     if (currentPath === '_published') {
       el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Halaman Publik</span>`;
+      return;
+    }
+    if (currentPath === '_bookmarks') {
+      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Bookmark</span>`;
       return;
     }
     const parts = currentPath ? currentPath.split('/') : [];
@@ -2017,7 +2095,7 @@
     const linkBtnHtml = `<button type="button" class="btn btn-ghost btn-icon btn-sm" id="copy-dir-link-btn" aria-label="Salin link folder" title="Salin link folder">${icon('link')}</button>`;
     const moreMenuHtml = isReadOnly()
       ? ''
-      : `<div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi folder" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" data-action="new-note" data-path="${dp}">${icon('filePlus')}<span>Catatan baru</span></button><button type="button" role="menuitem" class="with-icon" data-action="new-folder" data-path="${dp}">${icon('folderPlus')}<span>Folder baru</span></button><button type="button" role="menuitem" class="with-icon" data-action="import" data-path="${dp}">${icon('upload')}<span>Impor Markdown</span></button>${isRoot ? '' : `<button type="button" role="menuitem" class="with-icon" data-action="rename" data-path="${dp}">${icon('pencil')}<span>Ganti nama</span></button><div class="menu-sep"></div><button type="button" role="menuitem" class="with-icon danger" data-action="delete" data-path="${dp}">${icon('trash')}<span>Hapus folder</span></button>`}</div></div>`;
+      : `<div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi folder" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" data-action="new-note" data-path="${dp}">${icon('filePlus')}<span>Catatan baru</span></button><button type="button" role="menuitem" class="with-icon" data-action="new-folder" data-path="${dp}">${icon('folderPlus')}<span>Folder baru</span></button><button type="button" role="menuitem" class="with-icon" data-action="import" data-path="${dp}">${icon('upload')}<span>Impor Markdown</span></button>${isRoot ? '' : `<button type="button" role="menuitem" class="with-icon" data-action="rename" data-path="${dp}">${icon('pencil')}<span>Ganti nama</span></button><button type="button" role="menuitem" class="with-icon" data-action="move" data-path="${dp}">${icon('move')}<span>Pindahkan</span></button><div class="menu-sep"></div><button type="button" role="menuitem" class="with-icon danger" data-action="delete" data-path="${dp}">${icon('trash')}<span>Hapus folder</span></button>`}</div></div>`;
     const actions = `<div class="dir-actions">${linkBtnHtml}${moreMenuHtml}</div>`;
     html = `<div class="page-head"><div class="page-head-text">${headText}</div>${actions}</div>` + html;
     el.content.innerHTML = html;
@@ -2069,11 +2147,15 @@
 
     document.title = data.title + ' · AI Note';
     const ro = isReadOnly();
+    const bmActive = isBookmarked(node.path);
+    const bmBtnHtml = ro
+      ? ''
+      : `<button type="button" class="btn btn-ghost btn-icon btn-sm${bmActive ? ' is-bookmarked' : ''}" id="bookmark-btn" aria-pressed="${bmActive}" aria-label="${bmActive ? 'Hapus dari bookmark' : 'Tambah ke bookmark'}" title="${bmActive ? 'Sudah di-bookmark · Klik untuk hapus' : 'Tambah ke bookmark'}">${icon('bookmark')}</button>`;
     const editBtnHtml = ro ? '' : `<button type="button" class="btn btn-ghost btn-icon btn-sm" id="edit-btn" aria-label="Edit">${icon('pencil')}</button>`;
     const copyLinkBtnHtml = `<div class="menu-wrap link-pop-wrap"><div class="link-btn-group"><button type="button" class="pub-ind-pill" id="link-pub-ind" hidden title="Halaman ini dipublish ke publik (tanpa login). Klik untuk kelola."><span class="pub-ind-dot"></span><span>Publik</span></button><button type="button" class="btn btn-ghost btn-icon btn-sm" id="copy-link-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Bagikan / salin link catatan" title="Bagikan / salin link catatan">${icon('link')}</button></div><div class="link-pop" id="link-pop" role="dialog" aria-label="Bagikan link catatan" hidden></div></div>`;
-    const renameMenuHtml = ro ? '' : `<button type="button" role="menuitem" class="with-icon" id="rename-btn">${icon('pencil')}<span>Ganti nama file</span></button><div class="menu-sep"></div>`;
+    const renameMenuHtml = ro ? '' : `<button type="button" role="menuitem" class="with-icon" id="rename-btn">${icon('pencil')}<span>Ganti nama file</span></button><button type="button" role="menuitem" class="with-icon" id="move-btn">${icon('move')}<span>Pindahkan</span></button><div class="menu-sep"></div>`;
     const deleteMenuHtml = ro ? '' : `<div class="menu-sep"></div><button type="button" role="menuitem" class="with-icon danger" id="delete-btn">${icon('trash')}<span>Hapus</span></button>`;
-    el.content.innerHTML = `<article class="note-view"><div class="note-meta">${badgesFor(node.path, data.lingkungan)}<span class="muted">Dibuat ${esc(fmt(data.created ?? data.mtime))}</span><span class="muted">·</span><span class="muted">Diubah ${esc(fmt(data.modified ?? data.mtime))}</span>${data.hasMeta ? '' : '<span class="badge badge-outline" title="File ini belum punya dibuat/diubah di bagian atas. Tanggal diambil dari file.">Tanpa metadata</span>'}<span class="spacer"></span><div class="note-actions">${copyLinkBtnHtml}${editBtnHtml}<button type="button" class="btn btn-ghost btn-icon btn-sm" id="history-btn" aria-label="Riwayat">${icon('history')}</button><div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi catatan" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" id="copy-link-menu-btn">${icon('link')}<span>Salin link</span></button><div class="menu-sep"></div>${renameMenuHtml}<div class="menu-label">Ekspor</div><button type="button" role="menuitem" class="with-icon" data-export="md">${icon('download')}<span>Markdown</span><small>.md</small></button><button type="button" role="menuitem" class="with-icon" data-export="html">${icon('download')}<span>HTML</span><small>.html</small></button><button type="button" role="menuitem" class="with-icon" data-export="pdf">${icon('download')}<span>PDF</span><small>.pdf</small></button><button type="button" role="menuitem" class="with-icon" data-export="docx">${icon('download')}<span>Word</span><small>.docx</small></button>${deleteMenuHtml}</div></div></div></div>${summaryHtml(data)}${tagsHtml(data.tag)}<div class="prose" id="prose">${data.html}</div></article>`;
+    el.content.innerHTML = `<article class="note-view"><div class="note-meta">${badgesFor(node.path, data.lingkungan)}<span class="muted">Dibuat ${esc(fmt(data.created ?? data.mtime))}</span><span class="muted">·</span><span class="muted">Diubah ${esc(fmt(data.modified ?? data.mtime))}</span>${data.hasMeta ? '' : '<span class="badge badge-outline" title="File ini belum punya dibuat/diubah di bagian atas. Tanggal diambil dari file.">Tanpa metadata</span>'}<span class="spacer"></span><div class="note-actions">${bmBtnHtml}${copyLinkBtnHtml}${editBtnHtml}<button type="button" class="btn btn-ghost btn-icon btn-sm" id="history-btn" aria-label="Riwayat">${icon('history')}</button><div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi catatan" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" id="copy-link-menu-btn">${icon('link')}<span>Salin link</span></button><div class="menu-sep"></div>${renameMenuHtml}<div class="menu-label">Ekspor</div><button type="button" role="menuitem" class="with-icon" data-export="md">${icon('download')}<span>Markdown</span><small>.md</small></button><button type="button" role="menuitem" class="with-icon" data-export="html">${icon('download')}<span>HTML</span><small>.html</small></button><button type="button" role="menuitem" class="with-icon" data-export="pdf">${icon('download')}<span>PDF</span><small>.pdf</small></button><button type="button" role="menuitem" class="with-icon" data-export="docx">${icon('download')}<span>Word</span><small>.docx</small></button>${deleteMenuHtml}</div></div></div></div>${summaryHtml(data)}${tagsHtml(data.tag)}<div class="prose" id="prose">${data.html}</div></article>`;
     if (window.gsap) {
       gsap.fromTo('#content > article', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out' });
     }
@@ -2111,8 +2193,10 @@
       });
     }
     setupLinkPopover(node.path);
+    $('#bookmark-btn')?.addEventListener('click', () => toggleBookmark(node.path));
     $('#copy-link-menu-btn')?.addEventListener('click', () => copyShareLink(node.path));
     $('#rename-btn')?.addEventListener('click', () => actionRename(node.path));
+    $('#move-btn')?.addEventListener('click', () => actionMoveDialog(node.path));
     $('#history-btn').addEventListener('click', () => actionHistory(node.path));
     $('#delete-btn')?.addEventListener('click', () => actionDelete(node.path));
     if (pendingEdit === node.path) {
@@ -4561,7 +4645,7 @@
       wrap.className = 'dialog';
       const fieldHtml = (f) =>
         f.type === 'folder'
-          ? `<div class="field fp" data-fp><span>${esc(f.label)}</span><input type="hidden" name="${f.name}" value="${esc(f.value || '')}"><button type="button" class="fp-btn" aria-haspopup="tree" aria-expanded="false"><span class="fp-ico">${icon('folder')}</span><span class="fp-label"></span><span class="fp-caret">${icon('chevron')}</span></button><div class="scope-pop fp-pop" role="tree" hidden></div></div>`
+          ? `<div class="field fp" data-fp${f.excludePrefix ? ` data-exclude="${esc(f.excludePrefix)}"` : ''}><span>${esc(f.label)}</span><input type="hidden" name="${f.name}" value="${esc(f.value || '')}"><button type="button" class="fp-btn" aria-haspopup="tree" aria-expanded="false"><span class="fp-ico">${icon('folder')}</span><span class="fp-label"></span><span class="fp-caret">${icon('chevron')}</span></button><div class="scope-pop fp-pop" role="tree" hidden></div></div>`
           : f.type === 'select'
           ? `<label class="field"><span>${esc(f.label)}</span><select name="${f.name}">${f.optionsHtml}</select></label>`
           : `<label class="field"><span>${esc(f.label)}</span><input name="${f.name}" type="text" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></label>`;
@@ -4577,6 +4661,8 @@
       const form = $('form', wrap);
       // Pemilih folder berbentuk pohon (sama dengan filter folder di pencarian).
       form.querySelectorAll('[data-fp]').forEach((fp) => {
+        const excludePrefix = fp.dataset.exclude || '';
+        const isExcludedDir = (dirPath) => !!excludePrefix && (dirPath === excludePrefix || dirPath.startsWith(excludePrefix + '/'));
         const input = $('input', fp);
         const btn = $('.fp-btn', fp);
         const pop = $('.fp-pop', fp);
@@ -4591,9 +4677,9 @@
         };
         const rows = (node, depth, out) => {
           node.children
-            .filter((c) => c.type === 'dir')
+            .filter((c) => c.type === 'dir' && !isExcludedDir(c.path))
             .forEach((d) => {
-              const subs = d.children.some((c) => c.type === 'dir');
+              const subs = d.children.some((c) => c.type === 'dir' && !isExcludedDir(c.path));
               const isOpen = open.has(d.path);
               out.push(
                 `<div class="scope-row${input.value === d.path ? ' selected' : ''}" role="treeitem" data-path="${esc(d.path)}" style="padding-left:${0.375 + depth}rem"><span class="scope-chev${subs ? '' : ' none'}${isOpen ? ' open' : ''}" data-toggle="${esc(d.path)}">${subs ? icon('chevron') : ''}</span>${icon('folder')}<span class="scope-name">${esc(d.name)}</span><span class="scope-count">${countFiles(d)}</span></div>`,
@@ -5194,12 +5280,22 @@
   })();
 
   // Filter nama file & folder di sidebar
+  const treeBookmarkBtn = $('#tree-bookmark-btn');
   const treeFilterBtn = $('#tree-filter-btn');
   const treeToolbarLabel = $('#tree-toolbar-label');
   const treeTools = $('#tree-tools');
   const treeFilterBar = $('#tree-filter-bar');
   const treeFilterInput = $('#tree-filter-input');
   const treeFilterClose = $('#tree-filter-close');
+  treeBookmarkBtn.innerHTML = icon('bookmark');
+  treeBookmarkBtn.addEventListener('click', () => {
+    sidebarBookmarkMode = !sidebarBookmarkMode;
+    store.set('sidebarBookmarkMode', sidebarBookmarkMode ? '1' : '0');
+    syncBookmarkUi();
+    renderTree(true);
+    updateTreeActive();
+    if (sidebarBookmarkMode) loadBookmarks().catch(() => {});
+  });
   treeFilterBtn.innerHTML = icon('search');
   $('#tree-filter-icon').innerHTML = icon('search');
   treeFilterClose.innerHTML = icon('close');
@@ -5376,32 +5472,81 @@
     }
   });
 
-  async function actionMove(from, toFolder) {
+  async function actionMove(from, toFolder, newName) {
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
       return;
     }
     if (editingBlocks(from)) return;
-    const r = await api('/api/move', { from, to: toFolder });
+    const payload = { from, to: toFolder };
+    if (newName !== undefined) payload.name = newName;
+    const r = await api('/api/move', payload);
     if (!r) return;
+    if (r.path === from) {
+      toast('Lokasi tidak berubah');
+      return;
+    }
+    const remap = (x) => (x === from || x.startsWith(from + '/') ? r.path + x.slice(from.length) : x);
+    const next = [...collapsed].map(remap);
+    collapsed.clear();
+    next.forEach((x) => collapsed.add(x));
     collapsed.delete(toFolder);
+    store.set('collapsed', JSON.stringify([...collapsed]));
     const viewing = currentPath === from || currentPath.startsWith(from + '/');
     await loadTree();
     toast('Dipindahkan ke ' + (toFolder || 'AI Note (utama)'));
-    if (viewing) location.hash = hashFor(r.path + currentPath.slice(from.length));
+    if (viewing) location.hash = hashFor(remap(currentPath));
     else route();
   }
 
-  // Tombol di sidebar dan di halaman folder
-  $('#side-more-btn').innerHTML = icon('more');
-  // Menu titik tiga di footer: Rekaman Meeting, Dashboard, dan Live Preview Markdown.
-  $('#footer-more-btn').innerHTML = icon('moreV');
+  async function actionMoveDialog(p) {
+    if (isReadOnly()) {
+      toast('Mode baca saja (guest)');
+      return;
+    }
+    const node = nodeIndex.get(p);
+    if (!node || editingBlocks(p)) return;
+    const isFile = node.type === 'file';
+    const curFolder = parentOf(p);
+    const v = isFile
+      ? await modal({
+          title: 'Pindahkan catatan',
+          description: 'Pilih folder tujuan. Nama file juga bisa diubah (otomatis huruf kecil dengan tanda hubung).',
+          fields: [
+            { name: 'folder', label: 'Folder', type: 'folder', value: curFolder },
+            { name: 'name', label: 'Judul', value: node.name.replace(/\.md$/i, ''), placeholder: 'Contoh: akses-database-uat' },
+          ],
+          confirmLabel: 'Pindahkan',
+        })
+      : await modal({
+          title: 'Pindahkan folder',
+          description: 'Semua catatan dan subfolder di dalamnya ikut pindah ke folder tujuan.',
+          fields: [
+            { name: 'folder', label: 'Folder tujuan', type: 'folder', value: curFolder, excludePrefix: p },
+          ],
+          confirmLabel: 'Pindahkan',
+        });
+    if (!v) return;
+    if (isFile) {
+      const oldBase = node.name.replace(/\.md$/i, '');
+      await actionMove(p, v.folder, v.name === oldBase ? undefined : v.name);
+    } else {
+      await actionMove(p, v.folder);
+    }
+  }
+
+  // Menu titik tiga di footer: Tambah catatan/folder, Rekaman Meeting, Dashboard, Bookmark, Publik, Sampah, dan Mulai ulang.
+  $('#footer-more-btn').innerHTML = icon('moreV') + '<span class="trash-badge" id="trash-badge" hidden></span>';
   setupMenu('#footer-more-btn', '#footer-more-menu');
   $('#menu-live').innerHTML = icon('pencil') + '<span>Live Preview Markdown</span><small>tanpa file</small>';
   $('#menu-recordings').innerHTML = icon('mic') + '<span>Rekaman Meeting</span>';
   $('#menu-dashboard').innerHTML = icon('chart') + '<span>Dashboard</span><small>statistik</small>';
   $('#menu-dashboard').addEventListener('click', () => {
     location.hash = '#/_dashboard';
+  });
+  $('#menu-bookmarks').innerHTML = icon('bookmark') + '<span>Bookmark</span><small>favorit</small>';
+  $('#menu-bookmarks').addEventListener('click', () => {
+    location.hash = '#/_bookmarks';
   });
   $('#menu-published').innerHTML = icon('link') + '<span>Halaman Publik</span><small>daftar link</small>';
   $('#menu-published').addEventListener('click', () => {
@@ -5422,7 +5567,6 @@
   $('#menu-live').addEventListener('click', () => {
     location.hash = '#/' + DRAFT_PATH;
   });
-  setupMenu('#side-more-btn', '#side-more-menu');
   $('#new-note-btn').innerHTML = icon('filePlus') + '<span>Catatan baru</span>';
   $('#new-folder-btn').innerHTML = icon('folderPlus') + '<span>Folder baru</span>';
   $('#new-note-btn').addEventListener('click', () => actionNewNote());
@@ -5437,6 +5581,7 @@
     else if (b.dataset.action === 'new-folder') actionNewFolder(p);
     else if (b.dataset.action === 'import') actionImport(p);
     else if (b.dataset.action === 'rename') actionRename(p);
+    else if (b.dataset.action === 'move') actionMoveDialog(p);
     else if (b.dataset.action === 'delete') actionDelete(p);
   });
 
@@ -5561,15 +5706,22 @@
   // ---------- Sampah ----------
   function updateTrashBadge(n) {
     const b = $('#trash-badge');
-    if (!b) return;
-    // Badge hanya muncul jika isi Sampah lebih dari 100 file/folder (pengingat untuk dikosongkan).
-    const TRASH_BADGE_MIN = 100;
-    b.textContent = '100+';
-    b.hidden = n <= TRASH_BADGE_MIN;
-    $('#trash-btn').title = n > 0 ? `Sampah (${n} item)` : 'Sampah';
+    const c = $('#trash-count');
+    if (c) {
+      c.textContent = n > 100 ? '100+' : `${n} item`;
+      c.hidden = !(n > 0);
+    }
+    if (b) {
+      // Badge hanya muncul jika isi Sampah lebih dari 100 file/folder (pengingat untuk dikosongkan).
+      const TRASH_BADGE_MIN = 100;
+      b.textContent = '100+';
+      b.hidden = n <= TRASH_BADGE_MIN;
+    }
+    const trashBtn = $('#trash-btn');
+    if (trashBtn) trashBtn.title = n > 0 ? `Sampah (${n} item)` : 'Sampah';
   }
 
-  $('#trash-btn').innerHTML = icon('trash') + '<span class="trash-badge" id="trash-badge" hidden></span>';
+  $('#trash-btn').innerHTML = icon('trash') + '<span>Sampah</span><small id="trash-count" hidden></small>';
   $('#trash-btn').addEventListener('click', () => {
     if (currentPath === '_trash') route();
     else location.hash = '#/_trash';
@@ -5581,18 +5733,10 @@
   function applyAuthUi() {
     const ro = isReadOnly();
     document.body.classList.toggle('is-readonly', ro);
-    const sideMoreBtn = $('#side-more-btn');
-    if (sideMoreBtn) sideMoreBtn.hidden = ro;
-    const trashBtn = $('#trash-btn');
-    if (trashBtn) trashBtn.hidden = ro;
-    const restartBtn = $('#restart-btn');
-    if (restartBtn) restartBtn.hidden = ro;
-    const liveMenuBtn = $('#menu-live');
-    if (liveMenuBtn) liveMenuBtn.hidden = ro;
-    const recordBtn = $('#record-btn');
-    if (recordBtn) recordBtn.hidden = ro;
-    const quickBtn = $('#quick-note-btn');
-    if (quickBtn) quickBtn.hidden = ro;
+    ['#new-note-btn', '#new-folder-btn', '#import-btn', '#footer-create-sep', '#footer-sys-sep', '#trash-btn', '#restart-btn', '#menu-live', '#record-btn', '#quick-note-btn'].forEach((sel) => {
+      const node = $(sel);
+      if (node) node.hidden = ro;
+    });
     const brandSub = $('.brand-sub');
     if (brandSub) brandSub.textContent = ro ? 'Guest · Hanya baca' : 'Catatan lokal';
     if (logoutBtn && authInfo.auth) {
@@ -5624,7 +5768,7 @@
       location.href = '/login.html';
     });
   }
-  $('#restart-btn').innerHTML = icon('reset');
+  $('#restart-btn').innerHTML = icon('reset') + '<span>Mulai ulang aplikasi</span>';
   $('#restart-btn').addEventListener('click', async () => {
     if (editing) {
       toast('Selesaikan atau batalkan editing dulu.');
@@ -5719,6 +5863,135 @@
           if (r && r.ok) {
             items = items.filter((_, i) => i !== idx);
             toast('Publish dibatalkan');
+            renderList(false);
+          } else {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      if (animate && window.gsap) {
+        gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out' });
+        const cards = el.content.querySelectorAll('.pub-list-item');
+        if (cards.length) {
+          gsap.fromTo(cards, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.24, stagger: 0.04, ease: 'power2.out', clearProps: 'opacity,transform' });
+        }
+      }
+    };
+
+    renderList(true);
+  }
+
+  // ---------- Bookmark (favorit) ----------
+  function syncBookmarkUi() {
+    const treeBmBtn = $('#tree-bookmark-btn');
+    if (treeBmBtn) {
+      treeBmBtn.classList.toggle('is-active', sidebarBookmarkMode);
+      treeBmBtn.setAttribute('aria-pressed', sidebarBookmarkMode ? 'true' : 'false');
+      const countText = bookmarkItems.length ? ` (${bookmarkItems.length})` : '';
+      treeBmBtn.title = sidebarBookmarkMode ? `Kembali ke daftar catatan` : `Tampilkan bookmark${countText}`;
+    }
+    const labelEl = $('#tree-toolbar-label');
+    if (labelEl) labelEl.textContent = sidebarBookmarkMode ? 'Bookmark' : 'Daftar catatan';
+    const collapseBtn = $('#collapse-all');
+    if (collapseBtn) collapseBtn.hidden = sidebarBookmarkMode;
+
+    const noteBtn = $('#bookmark-btn');
+    if (noteBtn) {
+      const on = isBookmarked(currentPath);
+      noteBtn.classList.toggle('is-bookmarked', on);
+      noteBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      noteBtn.setAttribute('aria-label', on ? 'Hapus dari bookmark' : 'Tambah ke bookmark');
+      noteBtn.title = on ? 'Sudah di-bookmark · Klik untuk hapus' : 'Tambah ke bookmark';
+    }
+    if (sidebarBookmarkMode) {
+      renderTree();
+      updateTreeActive();
+    }
+  }
+
+  async function loadBookmarks() {
+    const data = await fetchJson('/api/bookmarks');
+    bookmarkItems = Array.isArray(data && data.items) ? data.items : [];
+    bookmarkSet.clear();
+    bookmarkItems.forEach((it) => {
+      if (it && it.path) bookmarkSet.add(it.path);
+    });
+    syncBookmarkUi();
+    return bookmarkItems;
+  }
+
+  async function toggleBookmark(p, forceState) {
+    if (isReadOnly()) {
+      toast('Mode baca saja (guest)');
+      return false;
+    }
+    const payload = { path: p };
+    if (typeof forceState === 'boolean') payload.bookmarked = forceState;
+    const r = await api('/api/bookmark', payload);
+    if (!r || !r.ok) return false;
+    await loadBookmarks().catch(() => {});
+    toast(r.bookmarked ? 'Ditambahkan ke bookmark' : 'Dihapus dari bookmark');
+    return true;
+  }
+
+  syncBookmarkUi();
+
+  async function renderBookmarksPage() {
+    document.title = 'Bookmark · AI Note';
+    el.content.innerHTML = '<div class="empty">Memuat daftar bookmark…</div>';
+    let items = [];
+    try {
+      items = await loadBookmarks();
+    } catch (err) {
+      el.content.innerHTML = `<div class="empty"><p>Gagal memuat daftar bookmark: ${esc(err.message)}</p></div>`;
+      return;
+    }
+
+    const ro = isReadOnly();
+    const renderList = (animate = false) => {
+      const rowsHtml = items.length
+        ? `<div class="pub-list">${items
+            .map((item, idx) => {
+              const when = item.createdAt ? fmt(item.createdAt) : '-';
+              const titleHtml = item.exists
+                ? `<a class="pub-list-title" href="${hashFor(item.path)}">${esc(item.title || item.path)}</a>`
+                : `<span class="pub-list-title">${esc(item.title || item.path)}</span> <span class="badge badge-outline">File tidak ada</span>`;
+              return `
+                <div class="pub-list-item" data-idx="${idx}">
+                  <div class="pub-list-top">
+                    <div class="pub-list-info">
+                      <div class="pub-list-head">${titleHtml}</div>
+                      <div class="pub-list-meta muted"><span>${esc(item.path)}</span><span>·</span><span>Dibookmark ${esc(when)}</span></div>
+                    </div>
+                    <div class="pub-list-actions">
+                      ${item.exists ? `<a class="btn btn-outline btn-sm" href="${hashFor(item.path)}">Buka</a>` : ''}
+                      ${ro ? '' : `<button type="button" class="btn btn-ghost btn-sm btn-danger-text" data-unbookmark="${idx}">Hapus bookmark</button>`}
+                    </div>
+                  </div>
+                </div>`;
+            })
+            .join('')}</div>`
+        : `<div class="empty"><p><strong>Belum ada catatan yang di-bookmark.</strong></p><p>Buka catatan apa saja lalu klik ikon bookmark di kanan atas untuk menandainya sebagai favorit.</p></div>`;
+
+      el.content.innerHTML = `
+        <div class="page-head">
+          <div class="page-head-text">
+            <h1 class="page-title">Bookmark</h1>
+            <p class="page-desc">${items.length} catatan ditandai sebagai favorit.</p>
+          </div>
+        </div>
+        ${rowsHtml}`;
+
+      el.content.querySelectorAll('[data-unbookmark]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const idx = Number(btn.dataset.unbookmark);
+          const item = items[idx];
+          if (!item) return;
+          btn.disabled = true;
+          const ok = await toggleBookmark(item.path, false);
+          if (ok) {
+            items = items.filter((_, i) => i !== idx);
             renderList(false);
           } else {
             btn.disabled = false;
@@ -6862,7 +7135,7 @@
     refreshing = false;
   });
 
-  Promise.all([loadAuth(), loadTree()])
+  Promise.all([loadAuth(), loadTree(), loadBookmarks().catch(() => {})])
     .then(() => {
       const openParam = new URLSearchParams(location.search).get('open');
       if (openParam !== null) {

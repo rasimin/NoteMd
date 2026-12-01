@@ -9,6 +9,7 @@ const { marked } = require('marked');
 const exporter = require('./exporter');
 const H = require('./riwayat-lib');
 const Pub = require('./publish-lib');
+const Bookmarks = require('./bookmarks-lib');
 const Rec = require('./recordings-lib');
 const Auth = require('./auth');
 const { ensureHttpToken, handleMcpHttp } = require('./mcp/mcp-http');
@@ -1034,6 +1035,9 @@ function handleQuickRelocate(req, res) {
     try {
       H.move(ROOT, oldRel, newRel);
     } catch {}
+    try {
+      Bookmarks.remap(oldRel, newRel);
+    } catch {}
     renameQuickClient(oldRel, newRel);
     cache.delete(oldRel);
     cache.delete(newRel);
@@ -1708,33 +1712,57 @@ function handleMove(req, res) {
     const dest = resolveDirPath(b.to ?? '');
     if (!dest) return sendJson(res, 400, { error: 'Folder tujuan tidak valid' });
 
-    const name = parts[parts.length - 1];
+    const isFile = item.st.isFile();
+    const oldFilename = parts[parts.length - 1];
+    let name = oldFilename;
+    if (isFile && b.name !== undefined && b.name !== null) {
+      if (!/\.md$/i.test(oldFilename)) return sendJson(res, 400, { error: 'Hanya catatan .md yang bisa diganti nama' });
+      const base = cleanName(String(b.name).replace(/\.md$/i, ''));
+      if (!base) return sendJson(res, 400, { error: 'Nama file tidak valid' });
+      name = base + '.md';
+    }
     const target = path.join(dest.full, name);
     if (target === item.full) return sendJson(res, 200, { ok: true, path: parts.join('/') });
     if (item.st.isDirectory() && (dest.full === item.full || dest.full.startsWith(item.full + path.sep))) {
       return sendJson(res, 400, { error: 'Folder tidak bisa dipindah ke dalam dirinya sendiri' });
     }
-    if (fs.existsSync(target)) {
+    const sameCaseOnly = target.toLowerCase() === item.full.toLowerCase();
+    if (fs.existsSync(target) && !sameCaseOnly) {
       return sendJson(res, 409, { error: `Sudah ada "${name}" di folder tujuan` });
     }
     // Catatan membawa lampirannya (gambar) ke folder tujuan.
+    const oldBase = isFile ? oldFilename.replace(/\.md$/i, '') : '';
+    const newBase = isFile ? name.replace(/\.md$/i, '') : '';
     let att = null;
-    if (item.st.isFile()) {
+    if (isFile) {
       const from = attDirOf(item.full);
       if (isDirSafe(from)) {
         const to = attDirOf(target);
-        if (fs.existsSync(to)) {
+        if (from !== to && fs.existsSync(to) && from.toLowerCase() !== to.toLowerCase()) {
           return sendJson(res, 409, { error: `Folder lampiran "${ATT}/${path.basename(to)}" sudah ada di folder tujuan` });
         }
-        att = { from, to };
+        if (from !== to) att = { from, to };
       }
     }
     fs.renameSync(item.full, target);
-    if (att) moveAttachments(att.from, att.to);
+    if (att) {
+      if (path.dirname(att.from) === path.dirname(att.to)) fs.renameSync(att.from, att.to);
+      else moveAttachments(att.from, att.to);
+    }
+    if (isFile && oldBase !== newBase) rewriteAttachmentLinks(target, oldBase, newBase);
+    const oldRel = parts.join('/');
+    const newRel = [...dest.parts, name].join('/');
     try {
-      H.move(ROOT, parts.join('/'), [...dest.parts, name].join('/'));
+      H.move(ROOT, oldRel, newRel);
     } catch {}
-    sendJson(res, 200, { ok: true, path: [...dest.parts, name].join('/') });
+    try {
+      Bookmarks.remap(oldRel, newRel);
+    } catch {}
+    if (isFile) {
+      cache.delete(oldRel);
+      cache.delete(newRel);
+    }
+    sendJson(res, 200, { ok: true, path: newRel });
   });
 }
 
@@ -1788,10 +1816,14 @@ function handleRename(req, res) {
     } else {
       fs.renameSync(item.full, target);
     }
+    const newRel = [...parentParts, name].join('/');
     try {
-      H.move(ROOT, parts.join('/'), [...parentParts, name].join('/'));
+      H.move(ROOT, parts.join('/'), newRel);
     } catch {}
-    sendJson(res, 200, { ok: true, path: [...parentParts, name].join('/') });
+    try {
+      Bookmarks.remap(parts.join('/'), newRel);
+    } catch {}
+    sendJson(res, 200, { ok: true, path: newRel });
   });
 }
 
@@ -2148,6 +2180,9 @@ function handleTrashRestore(req, res) {
     const restoredRel = path.relative(ROOT, target).split(path.sep).join('/');
     try {
       H.moveFrom(ROOT, path.join(container, '.riwayat'), restoredRel);
+    } catch {}
+    try {
+      if (restoredRel !== entry.from) Bookmarks.remap(entry.from, restoredRel);
     } catch {}
     if (container !== entry.itemPath) fs.rmSync(container, { recursive: true, force: true });
 
@@ -3040,6 +3075,7 @@ function handlePublicShare(req, res, p) {
 
 const GUEST_BLOCKED_POST = new Set([
   '/api/publish',
+  '/api/bookmark',
   '/api/note/task',
   '/api/create-note',
   '/api/create-folder',
@@ -3180,7 +3216,32 @@ const server = http.createServer((req, res) => {
         });
       });
     }
+    if (req.method === 'POST' && p === '/api/bookmark') {
+      if (!guardMutation(req, res)) return;
+      return readJsonBody(req, res, (body) => {
+        const rel = typeof body.path === 'string' ? body.path : '';
+        const parts = safeParts(rel);
+        if (!parts || !/\.md$/i.test(rel)) return sendJson(res, 400, { error: 'Path tidak valid' });
+        const want = typeof body.bookmarked === 'boolean' ? body.bookmarked : !Bookmarks.isBookmarked(rel);
+        if (want) {
+          const full = resolveNote(rel);
+          if (!full || !fs.existsSync(full)) return sendJson(res, 404, { error: 'Catatan tidak ditemukan' });
+        }
+        const st = Bookmarks.setStatus(rel, want);
+        return sendJson(res, 200, { ok: true, path: rel, bookmarked: st.bookmarked });
+      });
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'Method Not Allowed');
+
+    if (p === '/api/bookmarks') {
+      const items = Bookmarks.listAll().map((item) => {
+        const full = resolveNote(item.path);
+        const exists = !!(full && fs.existsSync(full));
+        const title = exists ? titleOf(full, path.basename(item.path)) : path.basename(item.path, '.md');
+        return { ...item, title, exists };
+      });
+      return sendJson(res, 200, { ok: true, items });
+    }
 
     if (p === '/api/publish/list') {
       const items = Pub.listAll().map((item) => {

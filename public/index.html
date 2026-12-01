@@ -34,18 +34,11 @@
       <div class="tree-toolbar" id="tree-toolbar">
         <span class="muted" id="tree-toolbar-label">Daftar catatan</span>
         <span class="tree-tools" id="tree-tools">
+          <button class="icon-btn" id="tree-bookmark-btn" type="button" title="Tampilkan bookmark" aria-label="Tampilkan bookmark" aria-pressed="false"></button>
           <button class="icon-btn" id="tree-filter-btn" type="button" title="Filter nama file & folder" aria-label="Filter nama file & folder"></button>
           <button class="icon-btn" id="reset-width" type="button" title="Kembalikan lebar sidebar ke default" aria-label="Kembalikan lebar sidebar ke default" hidden></button>
           <button class="icon-btn" id="expand-all" type="button" title="Buka semua folder" aria-label="Buka semua folder" hidden></button>
           <button class="icon-btn" id="collapse-all" type="button" title="Tutup semua folder" aria-label="Tutup semua folder"></button>
-          <span class="menu-wrap">
-            <button class="icon-btn" id="side-more-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Tambah catatan atau folder" aria-label="Tambah catatan atau folder"></button>
-            <div class="menu" id="side-more-menu" role="menu" hidden>
-              <button type="button" role="menuitem" class="with-icon" id="new-note-btn"></button>
-              <button type="button" role="menuitem" class="with-icon" id="new-folder-btn"></button>
-              <button type="button" role="menuitem" class="with-icon" id="import-btn"></button>
-            </div>
-          </span>
         </span>
         <div class="tree-filter-bar" id="tree-filter-bar" hidden>
           <span class="tree-filter-icon" id="tree-filter-icon"></span>
@@ -59,16 +52,22 @@
         <span class="menu-wrap footer-menu">
           <button class="btn btn-ghost btn-icon" id="footer-more-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Menu lainnya" aria-label="Menu lainnya"></button>
           <div class="menu menu-up" id="footer-more-menu" role="menu" hidden>
+            <button type="button" role="menuitem" class="with-icon" id="new-note-btn"></button>
+            <button type="button" role="menuitem" class="with-icon" id="new-folder-btn"></button>
+            <button type="button" role="menuitem" class="with-icon" id="import-btn"></button>
+            <div class="menu-sep" id="footer-create-sep"></div>
             <button type="button" role="menuitem" class="with-icon" id="menu-recordings"></button>
             <button type="button" role="menuitem" class="with-icon" id="menu-dashboard"></button>
+            <button type="button" role="menuitem" class="with-icon" id="menu-bookmarks"></button>
             <button type="button" role="menuitem" class="with-icon" id="menu-published"></button>
             <button type="button" role="menuitem" class="with-icon" id="menu-live"></button>
+            <div class="menu-sep" id="footer-sys-sep"></div>
+            <button type="button" role="menuitem" class="with-icon" id="trash-btn"></button>
+            <button type="button" role="menuitem" class="with-icon" id="restart-btn"></button>
           </div>
         </span>
         <div class="footer-actions">
           <button class="btn btn-ghost btn-icon" id="pwa-install-btn" type="button" aria-label="Instal AI Note sebagai Aplikasi" title="Instal Aplikasi (PWA)" hidden></button>
-          <button class="btn btn-ghost btn-icon" id="trash-btn" type="button" aria-label="Sampah" title="Sampah"></button>
-          <button class="btn btn-ghost btn-icon" id="restart-btn" type="button" aria-label="Mulai ulang aplikasi" title="Mulai ulang aplikasi"></button>
           <button class="btn btn-ghost btn-icon" id="logout-btn" type="button" aria-label="Keluar" title="Keluar" hidden></button>
           <button class="btn btn-ghost btn-icon" id="theme-toggle" type="button" aria-label="Ganti tema" title="Ganti tema"></button>
         </div>
