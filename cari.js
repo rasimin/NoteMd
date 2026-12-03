@@ -12,6 +12,8 @@
 //   node ../APP/cari.js --tag sre                    batasi ke satu tag (boleh tanpa kata kunci)
 //   node ../APP/cari.js --daftar [--client x] [--folder x]   peta isi: folder dan catatan beserta ringkasannya
 //   node ../APP/cari.js --daftar-folder [--client x] daftar nama folder saja beserta jumlah catatan
+//   node ../APP/cari.js --ringkas-client victoria    ringkasan cepat 1 client (koneksi DB, pengetahuan, AutoCreateAI, issue)
+//   node ../APP/cari.js "kata1 kata2" --any          cocokkan salah satu kata (OR) langsung sejak awal
 //   node ../APP/cari.js "kata" --maks 5              jumlah hasil (bawaan 8)
 const lib = require('./notes-lib');
 
@@ -22,13 +24,14 @@ for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--daftar') opt.daftar = true;
   else if (a === '--daftar-folder') opt.daftarFolder = true;
-  else if (['--client', '--env', '--tag', '--maks', '--folder', '--diubah', '--dibuat'].includes(a)) opt[a.slice(2)] = args[++i];
+  else if (a === '--any') opt.any = true;
+  else if (['--client', '--env', '--tag', '--maks', '--folder', '--diubah', '--dibuat', '--ringkas-client'].includes(a)) opt[a.slice(2)] = args[++i];
   else if (a === '-h' || a === '--help') opt.help = true;
   else words.push(a);
 }
 
 if (opt.help) {
-  console.log('Pemakaian: node ../APP/cari.js "kata kunci" [--client x] [--folder a/b] [--env prod|uat|local] [--tag x] [--diubah T] [--dibuat T] [--maks N]\n           node ../APP/cari.js --daftar [--client x] [--folder a/b]\n           node ../APP/cari.js --daftar-folder [--client x]\n  T = 2026-10-29 | 2026-10-25..2026-10-30 | 2026-10 | hari-ini | kemarin | minggu-ini | minggu-lalu | bulan-ini | 7-hari');
+  console.log('Pemakaian: node ../APP/cari.js "kata kunci" [--any] [--client x] [--folder a/b] [--env prod|uat|local] [--tag x] [--diubah T] [--dibuat T] [--maks N]\n           node ../APP/cari.js --daftar [--client x] [--folder a/b]\n           node ../APP/cari.js --daftar-folder [--client x]\n           node ../APP/cari.js --ringkas-client <client>\n  T = 2026-10-29 | 2026-10-25..2026-10-30 | 2026-10 | hari-ini | kemarin | minggu-ini | minggu-lalu | bulan-ini | 7-hari');
   process.exit(0);
 }
 
@@ -104,18 +107,60 @@ if (opt.daftar) {
   process.exit(0);
 }
 
+if (opt['ringkas-client']) {
+  const client = String(opt['ringkas-client']).trim().toLowerCase();
+  const pool = notes.filter((n) => n.path.split('/')[0].toLowerCase() === client);
+  if (!pool.length) {
+    console.log(`Tidak ada catatan untuk client "${client}".`);
+    process.exit(0);
+  }
+  const dbl = require('./db-lib');
+  const kon = dbl.muatKoneksi(notes).koneksi.filter((k) => k.client === client);
+  const byFolder = { pengetahuan: [], autocreate: [], issue: [], lainnya: [] };
+  for (const n of pool) {
+    const segs = n.path.split('/');
+    const f = (segs[1] || '').toLowerCase();
+    if (f === 'akses') continue;
+    if (f === 'pengetahuan') byFolder.pengetahuan.push(n);
+    else if (f === 'autocreateai') byFolder.autocreate.push(n);
+    else if (f === 'issue') byFolder.issue.push(n);
+    else byFolder.lainnya.push(n);
+  }
+  const cetakList = (judul, list, prefixCut) => {
+    console.log(`\n## ${judul} (${list.length})`);
+    if (!list.length) { console.log('(kosong)'); return; }
+    for (const n of list) {
+      const rel = n.path.split('/').slice(prefixCut).join('/');
+      console.log(`- ${rel} | ${n.title} (diubah ${day(n.modified)})`);
+      if (n.summary) console.log(`  ${one(n.summary, 140)}`);
+    }
+  };
+  console.log(`# Ringkasan Client: ${client} (${pool.length} catatan)`);
+  console.log(`\n## Koneksi DB (${kon.length})`);
+  if (!kon.length) console.log('(tidak ada)');
+  else {
+    console.log(dbl.tabel(['nama', 'lingkungan', 'server', 'database', 'catatan'],
+      kon.map((k) => [k.nama, k.lingkungan || '-', k.server + (k.port ? ':' + k.port : ''), k.database, k.path])));
+  }
+  cetakList('Pengetahuan', byFolder.pengetahuan, 2);
+  cetakList('AutoCreateAI', byFolder.autocreate, 2);
+  cetakList('Issue', byFolder.issue, 2);
+  if (byFolder.lainnya.length) cetakList('Lainnya', byFolder.lainnya, 1);
+  process.exit(0);
+}
+
 const q = words.join(' ');
 if (!q && !opt.tag && !diubah && !dibuat && !folder) {
-  console.log('Isi kata kunci, atau pakai --tag / --folder / --diubah / --dibuat / --daftar. Bantuan: node ../APP/cari.js --help');
+  console.log('Isi kata kunci, atau pakai --tag / --folder / --diubah / --dibuat / --daftar / --ringkas-client. Bantuan: node ../APP/cari.js --help');
   process.exit(1);
 }
 const max = Math.max(1, Math.min(30, parseInt(opt.maks, 10) || 8));
 const filters = { client: opt.client, env: opt.env, tag: opt.tag, folder, diubah, dibuat };
-const all = lib.searchNotes(q, notes, { ...filters, limit: 1000 });
+const all = lib.searchNotes(q, notes, { ...filters, limit: 1000, any: !!opt.any });
 let results = all.slice(0, max);
 let total = all.length;
 let partial = false;
-if (!results.length && q.split(/\s+/).length > 1) {
+if (!opt.any && !results.length && q.split(/\s+/).length > 1) {
   const any = lib.searchNotes(q, notes, { ...filters, limit: 1000, any: true });
   results = any.slice(0, max);
   total = any.length;

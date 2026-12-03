@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 'use strict';
 // Ambil skema atau jalankan SELECT ke database klien. Kredensial dibaca dari catatan (blok ```koneksi,
-// lihat ATURAN-AI.md bagian "Database klien"). Password tidak pernah dicetak.
+// lihat ATURAN-AI-TELUSUR.md bagian "Database klien"). Password tidak pernah dicetak.
 //
 //   node ../APP/db.js koneksi [kata] [--client x] [--env prod|uat|local]
 //   node ../APP/db.js uji    <nama>
 //   node ../APP/db.js skema  <nama>                          daftar tabel (kolom, perkiraan baris)
 //   node ../APP/db.js skema  <nama> --tabel dbo.Nasabah      kolom, PK, FK, indeks (boleh diulang; juga view)
-//   node ../APP/db.js skema  <nama> --cari kata [--isi]      cari nama tabel/kolom/sp/view (--isi: juga di isi kode)
+//   node ../APP/db.js skema  <nama> --cari kata1,kata2 [--isi]  cari nama tabel/kolom/sp/view (--isi: juga di isi kode)
 //   node ../APP/db.js skema  <nama> --sp [nama,nama2]        daftar stored procedure / definisinya (boleh beberapa, pisah koma)
 //   node ../APP/db.js skema  <nama> --view [nama]            daftar view / definisinya
 //   node ../APP/db.js skema  <nama> --fungsi [nama]          daftar fungsi / definisinya
-//   node ../APP/db.js query  <nama> "SELECT ..." [--file x.sql] [--maks 100] [--lebar 200] [--json]
+//   node ../APP/db.js query  <nama> "SELECT ..." [--batch] [--file x.sql] [--maks 100] [--lebar 200] [--json]
+//   node ../APP/db.js sso-menu <nama> [kata] [--maks 100]     cari menu SSO (dbo.Menu + dbo.Application)
 //   node ../APP/db.js diff   <nama-A> <nama-B>                ringkasan beda tabel/kolom, SP, view, fungsi (A = acuan, B = pembanding)
 //   node ../APP/db.js diff   <A> <B> --struktur               hanya tabel & kolom (tanpa SP/view/fungsi)
 //   node ../APP/db.js diff   <A> <B> --tabel dbo.Nama         kolom, indeks, FK satu tabel (boleh diulang)
@@ -98,7 +99,7 @@ async function main() {
   const { koneksi: daftar, galat } = dbl.muatKoneksi();
   if (cmd === 'koneksi') return cetakKoneksi(daftar, galat, pos[1], o);
   if (cmd === 'diff') return diff(pos, o, daftar);
-  if (!['uji', 'skema', 'query'].includes(cmd)) bantuan(1);
+  if (!['uji', 'skema', 'query', 'sso-menu'].includes(cmd)) bantuan(1);
 
   const k = pilih(pos[1], o, daftar);
   if (k.lingkungan === 'prod' && !o['izinkan-prod']) {
@@ -108,10 +109,17 @@ async function main() {
   const lebar = o.lebar === undefined ? 200 : Math.max(parseInt(o.lebar, 10) || 0, 0);
 
   let sqlQuery = '';
+  let daftarSql = null;
   if (cmd === 'query') {
     sqlQuery = o.file ? fs.readFileSync(path.resolve(o.file), 'utf8') : pos.slice(2).join(' ');
-    const alasan = dbl.periksaQuery(sqlQuery);
-    if (alasan) gagal('Query ditolak. ' + alasan, 4);
+    if (o.batch) {
+      const b = dbl.pecahBatch(sqlQuery);
+      if (b.galat) gagal('Query ditolak. ' + b.galat, 4);
+      daftarSql = b.daftar;
+    } else {
+      const alasan = dbl.periksaQuery(sqlQuery);
+      if (alasan) gagal('Query ditolak. ' + alasan, 4);
+    }
   }
 
   const driver = muatDriver(k.jenis);
@@ -129,6 +137,28 @@ async function main() {
     } else if (cmd === 'skema') {
       console.log(kepala);
       await skema(driver, conn, o, maks);
+    } else if (cmd === 'sso-menu') {
+      await ssoMenu(driver, conn, pos.slice(2).join(' ').trim(), maks, lebar, kepala);
+    } else if (o.batch) {
+      if (o.json) {
+        const semua = [];
+        for (let idx = 0; idx < daftarSql.length; idx++) {
+          const sets = await driver.query(conn, daftarSql[idx], { maks });
+          semua.push({ query: idx + 1, sets: sets.map((s) => ({ kolom: s.kolom, terpotong: s.terpotong, baris: s.baris })) });
+        }
+        console.log(JSON.stringify(semua, (_, v) => (typeof v === 'bigint' ? v.toString() : v)));
+      } else {
+        console.log(kepala);
+        for (let idx = 0; idx < daftarSql.length; idx++) {
+          console.log(`\n--- Query ${idx + 1} ---`);
+          const sets = await driver.query(conn, daftarSql[idx], { maks });
+          if (!sets.length) console.log('(tidak ada hasil)');
+          for (const s of sets) {
+            console.log(dbl.tabel(s.kolom, s.baris, lebar));
+            console.log(`(${s.baris.length} baris${s.terpotong ? `, dipotong di ${maks}; tambah --maks atau persempit query` : ''})`);
+          }
+        }
+      }
     } else {
       const sets = await driver.query(conn, sqlQuery, { maks });
       if (o.json) {
@@ -200,10 +230,13 @@ async function skema(driver, conn, o, maks) {
     }
   }
   if (o.cari) {
-    const r = await driver.cari(conn, o.cari, { isi: !!o.isi });
-    console.log(`\n${r.length} hasil untuk "${o.cari}":`);
-    console.log(dbl.tabel(['jenis', 'objek', 'kolom'], r.slice(0, 300).map((x) => [x.jenis, x.objek, x.kolom])));
-    if (r.length > 300) console.log(`... ${r.length - 300} lagi, persempit kata kunci`);
+    const kataCari = String(o.cari).split(',').map((x) => x.trim()).filter(Boolean);
+    for (const kata of kataCari) {
+      const r = await driver.cari(conn, kata, { isi: !!o.isi });
+      console.log(`\n${r.length} hasil untuk "${kata}":`);
+      console.log(dbl.tabel(['jenis', 'objek', 'kolom'], r.slice(0, 300).map((x) => [x.jenis, x.objek, x.kolom])));
+      if (r.length > 300) console.log(`... ${r.length - 300} lagi, persempit kata kunci`);
+    }
   }
   for (const nama of o.tabel) {
     const r = await driver.detailObjek(conn, nama);
@@ -226,6 +259,56 @@ async function skema(driver, conn, o, maks) {
     if (r.length > Math.max(maks, 300)) console.log(`... ${r.length - Math.max(maks, 300)} lagi. Pakai --cari kata atau --tabel nama.`);
     console.log('\nDetail satu tabel: --tabel skema.nama | cari: --cari kata | kode: --sp / --view / --fungsi');
   }
+}
+
+async function ssoMenu(driver, conn, kata, maks, lebar, kepala) {
+  const menuObjs = await driver.detailObjek(conn, 'dbo.Menu');
+  if (!menuObjs.length) gagal('Tabel dbo.Menu tidak ditemukan pada database ini.', 6);
+  const appObjs = await driver.detailObjek(conn, 'dbo.Application');
+  const menuCols = new Map(menuObjs[0].kolom.map((c) => [c.nama.toLowerCase(), c.nama]));
+  const appCols = new Map((appObjs[0]?.kolom || []).map((c) => [c.nama.toLowerCase(), c.nama]));
+
+  const menuIdCol = menuCols.get('menuid') || menuCols.get('idmenu');
+  const menuAppFk = menuCols.get('applicationid') || menuCols.get('idapplication');
+  const appPk = appCols.get('applicationid') || appCols.get('idapplication');
+  const canJoin = !!(appObjs.length && menuAppFk && appPk);
+
+  const pilihKol = [];
+  if (menuIdCol) pilihKol.push(`m.[${menuIdCol}]`);
+  for (const col of ['MenuName', 'MenuPage', 'URIReport', 'MenuRoleKey', 'IsActive']) {
+    const asli = menuCols.get(col.toLowerCase());
+    if (asli) pilihKol.push(`m.[${asli}]`);
+  }
+  if (canJoin) {
+    for (const col of ['ApplicationName', 'URIMenuBase']) {
+      const asli = appCols.get(col.toLowerCase());
+      if (asli) pilihKol.push(`a.[${asli}]`);
+    }
+  }
+  if (!pilihKol.length) gagal('Kolom standar pada dbo.Menu tidak dikenali.', 6);
+
+  const esc = String(kata || '').replace(/'/g, "''");
+  const filterKol = ['MenuName', 'URIReport', 'MenuPage', 'MenuRoleKey']
+    .map((c) => menuCols.get(c.toLowerCase()))
+    .filter(Boolean);
+  let where = '';
+  if (esc && filterKol.length) {
+    where = ' WHERE ' + filterKol.map((c) => `m.[${c}] LIKE N'%${esc}%'`).join(' OR ');
+  } else if (menuCols.has('isactive')) {
+    where = ` WHERE m.[${menuCols.get('isactive')}] = 1`;
+  }
+  const orderCol = menuCols.get('menuname') || menuIdCol;
+  const joinSql = canJoin ? ` LEFT JOIN dbo.Application a ON a.[${appPk}] = m.[${menuAppFk}]` : '';
+  const sql = `SELECT TOP ${maks} ${pilihKol.join(', ')} FROM dbo.Menu m${joinSql}${where}${orderCol ? ` ORDER BY m.[${orderCol}]` : ''}`;
+
+  const sets = await driver.query(conn, sql, { maks });
+  console.log(kepala);
+  if (!sets.length || !sets[0].baris.length) {
+    console.log('(tidak ada menu yang cocok)');
+    return;
+  }
+  console.log(dbl.tabel(sets[0].kolom, sets[0].baris, lebar));
+  console.log(`(${sets[0].baris.length} baris${sets[0].terpotong ? `, dipotong di ${maks}` : ''})`);
 }
 
 function simpan() {

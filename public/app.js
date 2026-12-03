@@ -1630,7 +1630,7 @@
     ov.setAttribute('role', 'dialog');
     ov.setAttribute('aria-modal', 'true');
     ov.setAttribute('aria-label', name);
-    ov.innerHTML = `<div class="viewer"><div class="viewer-bar"><span class="viewer-badge">${esc((ext.slice(1) || 'TXT').toUpperCase())}</span><div class="viewer-name"><strong title="${esc(name)}">${esc(name)}</strong><span data-viewer-sub>${esc(where)}</span></div><span class="spacer"></span>${codeToolsHtml()}<a class="btn btn-primary btn-sm viewer-dl" href="${src}" download="${esc(name)}">${icon('download')}<span>Download</span></a><button type="button" class="btn btn-ghost btn-sm viewer-close" data-code-close title="Close (Esc)">${icon('close')}<span>Close</span></button></div>${pdfFindBarHtml()}<div class="viewer-body code-body"><div class="viewer-msg muted">Loading…</div></div></div>`;
+    ov.innerHTML = `<div class="viewer"><div class="viewer-bar"><span class="viewer-badge">${esc((ext.slice(1) || 'TXT').toUpperCase())}</span><div class="viewer-name"><strong title="${esc(name)}">${esc(name)}</strong><span data-viewer-sub>${esc(where)}</span></div><span class="spacer"></span>${codeToolsHtml()}<a class="btn btn-primary btn-sm viewer-dl" href="${src}" download="${esc(name)}" title="Download">${icon('download')}<span>Download</span></a><button type="button" class="btn btn-ghost btn-sm viewer-close" data-code-close title="Close (Esc)">${icon('close')}<span>Close</span></button></div>${pdfFindBarHtml()}<div class="viewer-body code-body"><div class="viewer-msg muted">Loading…</div></div></div>`;
 
     const viewerEl = ov.querySelector('.viewer');
     const bodyEl = ov.querySelector('.viewer-body');
@@ -2103,7 +2103,7 @@
       : isWord
         ? pdfToolsHtml()
         : codeToolsHtml();
-    el.content.innerHTML = `<div class="viewer"><div class="viewer-bar"><span class="viewer-badge">${esc((ext.slice(1) || 'FILE').toUpperCase())}</span><div class="viewer-name"><strong title="${esc(name)}">${esc(name)}</strong><span data-viewer-sub>${esc(where)}</span></div><span class="spacer"></span>${barTools}<a class="btn btn-primary btn-sm viewer-dl" href="${src}" download="${esc(name)}">${icon('download')}<span>Download</span></a><button type="button" class="btn btn-ghost btn-sm viewer-close" id="viewer-close" title="Close (Esc)">${icon('close')}<span>Close</span></button></div>${pdfFindBarHtml()}<div class="viewer-body${isPaper ? ' is-pdf' : ' code-body'}" id="viewer-body">${isPaper ? '<div class="pdfv-pages"></div>' : '<div class="viewer-msg muted">Loading…</div>'}</div></div>`;
+    el.content.innerHTML = `<div class="viewer"><div class="viewer-bar"><span class="viewer-badge">${esc((ext.slice(1) || 'FILE').toUpperCase())}</span><div class="viewer-name"><strong title="${esc(name)}">${esc(name)}</strong><span data-viewer-sub>${esc(where)}</span></div><span class="spacer"></span>${barTools}<a class="btn btn-primary btn-sm viewer-dl" href="${src}" download="${esc(name)}" title="Download">${icon('download')}<span>Download</span></a><button type="button" class="btn btn-ghost btn-sm viewer-close" id="viewer-close" title="Close (Esc)">${icon('close')}<span>Close</span></button></div>${pdfFindBarHtml()}<div class="viewer-body${isPaper ? ' is-pdf' : ' code-body'}" id="viewer-body">${isPaper ? '<div class="pdfv-pages"></div>' : '<div class="viewer-msg muted">Loading…</div>'}</div></div>`;
     const viewerEl = el.content.querySelector('.viewer');
     const body = $('#viewer-body');
     const closeBtn = $('#viewer-close');
@@ -5196,12 +5196,34 @@
   async function actionHistory(p) {
     const wrap = document.createElement('div');
     wrap.className = 'dialog';
-    wrap.innerHTML = `<div class="dialog-overlay"></div><div class="dialog-content hist" role="dialog" aria-modal="true" aria-label="Riwayat catatan"><div class="hist-head"><div><h2>Riwayat</h2><p class="muted">${esc(p)}</p></div><button type="button" class="btn btn-ghost btn-icon btn-sm" data-close aria-label="Tutup" title="Tutup">×</button></div><div class="hist-body"><div class="hist-list" id="hist-list"><p class="muted">Memuat…</p></div><div class="hist-view"><div class="hist-bar"><div class="hist-tabs"><button type="button" class="hist-tab active" data-mode="diff">Perubahan</button><button type="button" class="hist-tab" data-mode="text">Isi versi</button></div><div class="hist-actions"${isReadOnly() ? ' hidden' : ''}><button type="button" class="btn btn-outline btn-sm" id="hist-new-note" disabled title="Simpan versi ini sebagai catatan baru">Buat catatan baru</button><button type="button" class="btn btn-outline btn-sm" id="hist-restore" disabled title="Pulihkan ke catatan ini">Pulihkan versi ini</button></div></div><div class="hist-pane" id="hist-pane"><p class="muted hist-empty">Pilih satu versi di sebelah kiri.</p></div></div></div></div>`;
+    wrap.innerHTML = `<div class="dialog-overlay"></div><div class="dialog-content hist" role="dialog" aria-modal="true" aria-label="Riwayat catatan"><div class="hist-head"><div><h2>Riwayat</h2><p class="muted">${esc(p)}</p></div><div class="hist-head-actions"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-hist-max aria-label="Full screen" title="Full screen (F11)" aria-pressed="false">${icon('maximize')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-close aria-label="Tutup" title="Tutup (Esc)">${icon('close')}</button></div></div><div class="hist-body"><div class="hist-list" id="hist-list"><p class="muted">Memuat…</p></div><div class="hist-view"><div class="hist-bar"><div class="hist-tabs"><button type="button" class="hist-tab active" data-mode="diff">Perubahan</button><button type="button" class="hist-tab" data-mode="text">Isi versi</button></div><div class="hist-actions"${isReadOnly() ? ' hidden' : ''}><button type="button" class="btn btn-outline btn-sm" id="hist-new-note" disabled title="Pulihkan versi ini menjadi catatan baru">Pulihkan versi ini menjadi catatan baru</button><button type="button" class="btn btn-outline btn-sm" id="hist-restore" disabled title="Pulihkan ke catatan ini">Pulihkan versi ini</button></div></div><div class="hist-pane" id="hist-pane"><p class="muted hist-empty">Pilih satu versi di sebelah kiri.</p></div></div></div></div>`;
     document.body.appendChild(wrap);
+    const maxBtn = $('[data-hist-max]', wrap);
+    let isMax = store.get('histMax', '0') === '1';
+    const applyMax = () => {
+      wrap.classList.toggle('is-max', isMax);
+      maxBtn.innerHTML = isMax ? icon('restore') : icon('maximize');
+      const label = isMax ? 'Restore (F11)' : 'Full screen (F11)';
+      maxBtn.title = label;
+      maxBtn.setAttribute('aria-label', isMax ? 'Restore' : 'Full screen');
+      maxBtn.setAttribute('aria-pressed', isMax ? 'true' : 'false');
+    };
+    const toggleMax = () => {
+      isMax = !isMax;
+      store.set('histMax', isMax ? '1' : '0');
+      applyMax();
+    };
+    applyMax();
     const onKey = (e) => {
+      const dialogs = document.querySelectorAll('.dialog');
+      if (dialogs[dialogs.length - 1] !== wrap) return;
+      if (e.key === 'F11') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleMax();
+        return;
+      }
       if (e.key === 'Escape') {
-        const dialogs = document.querySelectorAll('.dialog');
-        if (dialogs[dialogs.length - 1] !== wrap) return;
         e.stopPropagation();
         close();
       }
@@ -5213,6 +5235,11 @@
     document.addEventListener('keydown', onKey, true);
     $('.dialog-overlay', wrap).addEventListener('click', close);
     $('[data-close]', wrap).addEventListener('click', close);
+    maxBtn.addEventListener('click', toggleMax);
+    $('.hist-head', wrap).addEventListener('dblclick', (e) => {
+      if (e.target.closest('button')) return;
+      toggleMax();
+    });
 
     let versions = [];
     let selected = null;
@@ -5283,13 +5310,13 @@
       if (!v) return;
       const baseName = p.split('/').pop().replace(/\.md$/i, '');
       const val = await modal({
-        title: 'Buat catatan baru dari versi ini',
+        title: 'Pulihkan versi ini menjadi catatan baru',
         description: `Versi ${histTime(v.time)}. Pilih folder dan nama file tujuan.`,
         fields: [
           { name: 'folder', label: 'Folder', type: 'folder', value: parentOf(p) },
           { name: 'title', label: 'Judul / Nama file', value: `${baseName}-pulih`, placeholder: 'Contoh: catatan-versi-lama' },
         ],
-        confirmLabel: 'Buat catatan',
+        confirmLabel: 'Pulihkan ke catatan baru',
       });
       if (!val) return;
       if (!String(val.title || '').trim()) return toast('Nama file wajib diisi.');

@@ -21,8 +21,8 @@ p, ul, ol, table, pre, blockquote { margin: 0 0 1em; }
 a { color: #2563eb; }
 img { max-width: 100%; height: auto; border: 1px solid #e4e4e7; border-radius: 6px; }
 code { font: 0.9em Consolas, "Cascadia Mono", Menlo, monospace; background: #f4f4f5; padding: .1em .35em; border-radius: 4px; }
-pre { background: #f6f8fa; border: 1px solid #e4e4e7; border-radius: 6px; padding: 12px 14px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
-pre code { background: none; padding: 0; font-size: 13px; }
+pre { background: #f6f8fa; border: 1px solid #e4e4e7; border-radius: 6px; padding: 12px 14px; line-height: 1.35; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+pre code { background: none; padding: 0; font-size: 12px; line-height: 1.35; }
 .mm-fig { margin: 0 0 1em; } .mm-fig img { border: 0; border-radius: 0; max-width: 100%; height: auto; }
 blockquote { border-left: 3px solid #d4d4d8; margin-left: 0; padding-left: 14px; color: #52525b; }
 table { border-collapse: collapse; width: auto; max-width: 100%; }
@@ -38,7 +38,7 @@ hr { border: 0; border-top: 1px solid #e4e4e7; margin: 1.5em 0; }
 .hljs-attr, .hljs-attribute, .hljs-property, .hljs-name, .hljs-tag { color: #0550ae; }
 .hljs-deletion { color: #cf222e; } .hljs-strong { font-weight: 700; } .hljs-emphasis { font-style: italic; }
 @page { size: A4; margin: 16mm; }
-@media print { body { padding: 0; font-size: 12pt; } main { max-width: none; } pre, table, img, blockquote { break-inside: avoid; } h1, h2, h3 { break-after: avoid; } a { color: inherit; } }
+@media print { body { padding: 0; font-size: 12pt; } main { max-width: none; } table, img, blockquote { break-inside: avoid; } pre { padding: 8px 10px; line-height: 1.3; break-inside: auto; } pre code { font-size: 8pt; line-height: 1.3; } h1, h2, h3 { break-after: avoid; } a { color: inherit; } }
 `;
 
 // Tema gelap untuk PDF (dipakai bila aplikasi sedang dark mode). @page background mewarnai margin halaman juga.

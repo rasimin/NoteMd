@@ -17,6 +17,8 @@
   const dtFmt = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
   const dayFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
   const dayFmtLong = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  const monthShortFmt = new Intl.DateTimeFormat('id-ID', { month: 'short' });
+  const monthLongFmt = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' });
   const hashFor = (p) => (window.aiNoteHashFor ? window.aiNoteHashFor(p) : '#/' + p.split('/').map(encodeURIComponent).join('/'));
   const bytes = (b) => {
     if (b >= 1024 * 1024) return (b / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB';
@@ -25,6 +27,7 @@
   };
 
   let state = null; // hasil scan yang sedang ditampilkan
+  let selectedYear = ''; // tahun terpilih pada grafik pertumbuhan per bulan
   let resizeTimer = null;
   let lastSeries = null; // deret chart terakhir, untuk digambar ulang saat lebar berubah
   let popups = {}; // isi popup "Lihat semua" per kartu
@@ -76,8 +79,8 @@
 
   // ---------- Komponen ----------
   // Kartu dengan isi ringkas; `more` = { key, label } menampilkan tombol yang membuka popup tabel lengkap.
-  const card = (title, sub, inner, more) =>
-    `<section class="dash-card"><header class="dash-card-head"><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</header><div class="dash-card-body">${inner}</div>${
+  const card = (title, sub, inner, more, headRight = '') =>
+    `<section class="dash-card"><header class="dash-card-head"><div class="dash-card-head-main"><div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>${headRight}</div></header><div class="dash-card-body">${inner}</div>${
       more ? `<footer class="dash-card-foot"><button type="button" class="dash-more" data-pop="${esc(more.key)}">${esc(more.label)}</button></footer>` : ''
     }</section>`;
 
@@ -212,27 +215,28 @@
   }
 
   // ---------- Popup grafik waktu: grafik besar + tabel ----------
-  function timePopup(box, { kind, series, table, ranges }, refilter) {
-    let range = ranges ? ranges[0].days : 0;
+  function timePopup(box, { kind = 'columns', modes, initialMode, chartOpts, table }, refilter) {
+    let activeId = initialMode || (modes && modes[0] && modes[0].id) || '';
     const draw = () => {
-      const data = range ? series.slice(-range) : series;
+      const mode = modes.find((m) => m.id === activeId) || modes[0];
+      const data = mode ? mode.data() : [];
       box.innerHTML = `${
-        ranges
-          ? `<div class="dash-range" role="group" aria-label="Rentang">${ranges
-              .map((r) => `<button type="button" data-days="${r.days}" class="${r.days === range ? 'is-on' : ''}">${esc(r.label)}</button>`)
+        modes.length > 1
+          ? `<div class="dash-range" role="group" aria-label="Rentang">${modes
+              .map((m) => `<button type="button" data-mode="${esc(m.id)}" class="${m.id === mode.id ? 'is-on' : ''}">${esc(m.label)}</button>`)
               .join('')}</div>`
           : ''
       }<div class="dash-chart dash-chart-big"></div><div class="dash-modal-table">${table(data)}</div>`;
       const chartBox = box.querySelector('.dash-chart-big');
       if (kind === 'line') drawLine(chartBox, data, { valueLabel: 'Total catatan', height: 300 });
-      else if (data.length) drawColumns(chartBox, data, { valueLabel: 'Catatan baru', height: 280 });
+      else if (data.length) drawColumns(chartBox, data, chartOpts(data));
       else chartBox.innerHTML = '<p class="dash-empty">Belum ada data.</p>';
       refilter();
     };
     box.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-days]');
+      const b = e.target.closest('[data-mode]');
       if (!b) return;
-      range = +b.dataset.days;
+      activeId = b.dataset.mode;
       draw();
     });
     draw();
@@ -273,6 +277,56 @@
     end.setHours(0, 0, 0, 0);
     for (let d = toDate(keys[0]); d <= end; d.setDate(d.getDate() + 1)) {
       out.push({ date: new Date(d), value: byDay[key(d)] || 0 });
+    }
+    return out;
+  }
+
+  // Daftar tahun unik yang tersedia pada data `createdByMonth`, urut terbaru dulu.
+  function availableYears(byMonth) {
+    const set = new Set();
+    for (const k of Object.keys(byMonth || {})) {
+      const y = k.slice(0, 4);
+      if (/^\d{4}$/.test(y)) set.add(y);
+    }
+    if (!set.size) set.add(String(new Date().getFullYear()));
+    return [...set].sort((a, b) => b.localeCompare(a));
+  }
+
+  // Deret 12 bulan (Jan–Des) untuk satu tahun terpilih beserta total kumulatif s.d. akhir tiap bulan.
+  function monthlySeries(byMonth, year) {
+    const src = byMonth || {};
+    let run = 0;
+    for (const [k, v] of Object.entries(src)) {
+      if (k < `${year}-01`) run += v || 0;
+    }
+    const out = [];
+    for (let m = 1; m <= 12; m++) {
+      const key = `${year}-${String(m).padStart(2, '0')}`;
+      const added = src[key] || 0;
+      run += added;
+      out.push({ date: new Date(Number(year), m - 1, 1), key, value: added, cumulative: run });
+    }
+    return out;
+  }
+
+  // Deret bulanan penuh dari bulan pertama tercatat sampai bulan terakhir pada data.
+  function allMonthsSeries(byMonth) {
+    const src = byMonth || {};
+    const keys = Object.keys(src).sort();
+    if (!keys.length) return [];
+    const [sy, sm] = keys[0].split('-').map(Number);
+    const [ey, em] = keys[keys.length - 1].split('-').map(Number);
+    const out = [];
+    let run = 0;
+    for (let y = sy, m = sm; y < ey || (y === ey && m <= em); ) {
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      const added = src[key] || 0;
+      run += added;
+      out.push({ date: new Date(y, m - 1, 1), key, value: added, cumulative: run });
+      if (++m > 12) {
+        m = 1;
+        y++;
+      }
     }
     return out;
   }
@@ -335,34 +389,52 @@
     });
   }
 
-  // Kolom per hari (SVG), tooltip per kolom.
-  function drawColumns(box, series, { valueLabel, height = 200 }) {
+  // Kolom per periode (SVG), tooltip per kolom.
+  function drawColumns(
+    box,
+    series,
+    {
+      valueLabel,
+      height = 200,
+      xLabel = (d) => dayFmt.format(d.date),
+      allXLabels = false,
+      showValues = false,
+      tipTitle = (d) => dayFmtLong.format(d.date),
+      tipExtra = null,
+    },
+  ) {
     const W = Math.max(box.clientWidth, 200);
     const H = height;
-    const m = { t: 12, r: 8, b: 28, l: 36 };
+    const m = { t: showValues ? 22 : 12, r: 8, b: 28, l: 36 };
     const iw = W - m.l - m.r;
     const ih = H - m.t - m.b;
     const max = niceMax(Math.max(...series.map((d) => d.value), 1));
     const step = iw / series.length;
-    const bw = Math.max(step - 2, 1); // celah 2px antar kolom
+    const bw = Math.max(step - (allXLabels ? Math.min(8, step * 0.25) : 2), 1);
     const y = (v) => m.t + ih - (v / max) * ih;
     const ticks = [0, max / 2, max];
-    const xl = [0, Math.floor((series.length - 1) / 2), series.length - 1];
-    const bars = series
-      .map((d, i) => {
-        if (!d.value) return '';
-        const x0 = m.l + i * step + 1;
-        const h = Math.max(ih - (y(d.value) - m.t), 2);
-        const top = m.t + ih - h;
-        const r = Math.min(4, bw / 2, h);
-        // ujung atas membulat 4px, dasar rata di garis nol
-        return `<path class="dash-col" d="M${x0},${m.t + ih} V${top + r} Q${x0},${top} ${x0 + r},${top} H${x0 + bw - r} Q${x0 + bw},${top} ${x0 + bw},${top + r} V${m.t + ih} Z"/>`;
-      })
-      .join('');
+    const xl = allXLabels
+      ? series.map((_, i) => i)
+      : [0, Math.floor((series.length - 1) / 2), series.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+    const bars = [];
+    const valLabels = [];
+    series.forEach((d, i) => {
+      if (!d.value) return;
+      const x0 = m.l + i * step + (step - bw) / 2;
+      const h = Math.max(ih - (y(d.value) - m.t), 2);
+      const top = m.t + ih - h;
+      const r = Math.min(4, bw / 2, h);
+      // ujung atas membulat 4px, dasar rata di garis nol
+      bars.push(`<path class="dash-col" d="M${x0},${m.t + ih} V${top + r} Q${x0},${top} ${x0 + r},${top} H${x0 + bw - r} Q${x0 + bw},${top} ${x0 + bw},${top + r} V${m.t + ih} Z"/>`);
+      if (showValues) {
+        valLabels.push(`<text class="dash-point-label" x="${m.l + i * step + step / 2}" y="${top - 6}" text-anchor="middle">${num(d.value)}</text>`);
+      }
+    });
     box.innerHTML = `<svg class="dash-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik ${esc(valueLabel)}">
       ${ticks.map((t) => `<line class="dash-grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text class="dash-axis" x="${m.l - 8}" y="${y(t) + 4}" text-anchor="end">${num(Math.round(t * 10) / 10)}</text>`).join('')}
-      ${xl.map((i) => `<text class="dash-axis" x="${m.l + i * step + step / 2}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === series.length - 1 ? 'end' : 'middle'}">${esc(dayFmt.format(series[i].date))}</text>`).join('')}
-      ${bars}
+      ${xl.map((i) => `<text class="dash-axis" x="${m.l + i * step + step / 2}" y="${H - 8}" text-anchor="${allXLabels ? 'middle' : i === 0 ? 'start' : i === series.length - 1 ? 'end' : 'middle'}">${esc(xLabel(series[i]))}</text>`).join('')}
+      ${bars.join('')}
+      ${valLabels.join('')}
       <rect class="dash-hover" x="0" y="${m.t}" width="${step}" height="${ih}" visibility="hidden"/>
       <rect class="dash-hit" x="${m.l}" y="${m.t}" width="${iw}" height="${ih}"/>
     </svg>`;
@@ -374,7 +446,8 @@
       const d = series[i];
       hov.setAttribute('x', m.l + i * step);
       hov.setAttribute('visibility', 'visible');
-      showTip(`<strong>${esc(dayFmtLong.format(d.date))}</strong><span>${esc(valueLabel)}: <b>${num(d.value)}</b></span>`, e.clientX, e.clientY);
+      const extra = tipExtra ? tipExtra(d) : '';
+      showTip(`<strong>${esc(tipTitle(d))}</strong><span>${esc(valueLabel)}: <b>${num(d.value)}</b></span>${extra}`, e.clientX, e.clientY);
     });
     svg.querySelector('.dash-hit').addEventListener('mouseleave', () => {
       hov.setAttribute('visibility', 'hidden');
@@ -400,9 +473,15 @@
     const cumulative = daily.map((p) => ({ date: p.date, value: (run += p.value), added: p.value }));
     const last30 = daily.slice(-30);
     const added30 = last30.reduce((s, p) => s + p.value, 0);
+    const years = availableYears(d.createdByMonth);
+    if (!years.includes(selectedYear)) selectedYear = years[0];
+    const monthly = monthlySeries(d.createdByMonth, selectedYear);
+    const yearTotal = monthly.reduce((s, p) => s + p.value, 0);
+    const yearSelect = `<select id="dash-monthly-year" class="dash-select" aria-label="Pilih tahun">${years
+      .map((y) => `<option value="${esc(y)}"${y === selectedYear ? ' selected' : ''}>${esc(y)}</option>`)
+      .join('')}</select>`;
     const clients = d.clients.map((c) => ({ label: c.name, value: c.notes, c }));
     const issues = d.clients.filter((c) => c.issues > 0).map((c) => ({ label: c.name, value: c.issues, c })).sort((a, b) => b.value - a.value);
-    const tags = d.tags.map((t) => ({ label: t.name, value: t.count }));
     const sizes = d.clients
       .map((c) => ({ label: c.name, value: c.bytes || 0, text: bytes(c.bytes || 0), c }))
       .sort((a, b) => b.value - a.value);
@@ -421,21 +500,38 @@
         render: (box, refilter) =>
           timePopup(box, {
             kind: 'line',
-            series: cumulative,
+            modes: [{ id: 'all', label: 'Semua', data: () => cumulative }],
             table: () => tableOf(['Bulan', 'Catatan baru', 'Total kumulatif'], monthRows.slice().reverse()),
+          }, refilter),
+      },
+      monthly: {
+        title: 'Pertumbuhan catatan per bulan',
+        render: (box, refilter) =>
+          timePopup(box, {
+            modes: [
+              ...years.map((y) => ({ id: y, label: y, data: () => monthlySeries(d.createdByMonth, y) })),
+              { id: 'all', label: 'Semua', data: () => allMonthsSeries(d.createdByMonth) },
+            ],
+            initialMode: selectedYear,
+            chartOpts: (data) => monthlyChartOpts(data, 280),
+            table: (data) =>
+              tableOf(
+                ['Bulan', 'Catatan baru', 'Total kumulatif'],
+                data.slice().reverse().map((p) => [monthLongFmt.format(p.date), p.value, p.cumulative]),
+              ),
           }, refilter),
       },
       daily: {
         title: 'Catatan baru per hari',
         render: (box, refilter) =>
           timePopup(box, {
-            kind: 'columns',
-            series: daily,
-            ranges: [
-              { days: 30, label: '30 hari' },
-              { days: 90, label: '90 hari' },
-              { days: 0, label: 'Semua' },
+            modes: [
+              { id: '30', label: '30 hari', data: () => daily.slice(-30) },
+              { id: '90', label: '90 hari', data: () => daily.slice(-90) },
+              { id: 'all', label: 'Semua', data: () => daily },
             ],
+            initialMode: '30',
+            chartOpts: () => ({ valueLabel: 'Catatan baru', height: 280 }),
             table: (data) => tableOf(['Tanggal', 'Catatan baru'], data.slice().reverse().map((p) => [dayFmtLong.format(p.date), p.value])),
           }, refilter),
       },
@@ -471,19 +567,6 @@
               `<ul class="dash-issue-list">${(issuesBy[r.name] || [])
                 .map((x) => `<li><a href="${esc(hashFor(x.path))}">${esc(x.name)}</a></li>`)
                 .join('')}</ul>`,
-          }, refilter),
-      },
-      tags: {
-        title: 'Semua tag',
-        render: (box, refilter) =>
-          barTable(box, {
-            columns: [
-              { key: 'name', label: 'Tag' },
-              { key: 'count', label: 'Catatan', num: true },
-            ],
-            rows: d.tags,
-            sortKey: 'count',
-            barKey: 'count',
           }, refilter),
       },
       size: {
@@ -533,7 +616,7 @@
         ${card('Issue per client', `${num(T.issues)} issue tercatat`, `<div id="dash-issues">${hbars(top(issues), issues, { link: (x) => hashFor(x.label + '/issue') })}</div>`, more('issues', T.issues))}
       </div>
       <div class="dash-grid-2">
-        ${card('Tag terbanyak', `${num(tags.length)} tag`, `<div id="dash-tags">${hbars(top(tags), tags)}</div>`, more('tags', tags.length))}
+        ${card('Pertumbuhan catatan per bulan', `12 bulan (${selectedYear}) · total ${num(yearTotal)} catatan baru`, '<div class="dash-chart" id="dash-monthly"></div>', more('monthly'), yearSelect)}
         ${card('Ukuran per client', `Total ${bytes(totalBytes)} · catatan + lampiran`, `<div id="dash-size">${hbars(top(sizes), sizes, { link: (x) => hashFor(x.label) })}</div>`, more('size', sizes.length))}
       </div>
       <div class="dash-grid-1">
@@ -550,16 +633,43 @@
     bindHbars($('#dash-size'), top(sizes), (x) =>
       `<strong>${esc(x.label)}</strong><span>Total: <b>${esc(bytes(x.c.bytes || 0))}</b></span><span>Catatan (.md): ${esc(bytes(x.c.noteBytes || 0))}</span><span>Lampiran: ${esc(bytes(x.c.attachmentBytes || 0))} (${num(x.c.attachments)} file)</span>`,
     );
-    bindHbars($('#dash-tags'), top(tags), (x) => `<strong>#${esc(x.label)}</strong><span>Catatan: <b>${num(x.value)}</b></span>`);
     body.querySelectorAll('[data-pop]').forEach((b) => b.addEventListener('click', () => openPopup(b.dataset.pop)));
-    drawCharts(cumulative, last30);
+    const yearEl = $('#dash-monthly-year');
+    if (yearEl) {
+      yearEl.addEventListener('change', () => {
+        selectedYear = yearEl.value;
+        const mSeries = monthlySeries(d.createdByMonth, selectedYear);
+        const mTotal = mSeries.reduce((s, p) => s + p.value, 0);
+        const subEl = yearEl.closest('.dash-card-head')?.querySelector('p');
+        if (subEl) subEl.textContent = `12 bulan (${selectedYear}) · total ${num(mTotal)} catatan baru`;
+        drawCharts(cumulative, mSeries, last30);
+      });
+    }
+    drawCharts(cumulative, monthly, last30);
   }
 
-  function drawCharts(cumulative, last30) {
-    lastSeries = { cumulative, last30 };
+  function monthlyChartOpts(data, height = 200) {
+    return {
+      valueLabel: 'Catatan baru',
+      height,
+      xLabel: (p) => monthShortFmt.format(p.date),
+      allXLabels: data.length <= 18,
+      showValues: data.length <= 24,
+      tipTitle: (p) => monthLongFmt.format(p.date),
+      tipExtra: (p) => `<span>Total kumulatif: <b>${num(p.cumulative)}</b></span>`,
+    };
+  }
+
+  function drawCharts(cumulative, monthly, last30) {
+    lastSeries = { cumulative, monthly, last30 };
     const g = $('#dash-growth');
+    const m = $('#dash-monthly');
     const c = $('#dash-daily');
     if (g) drawLine(g, cumulative, { valueLabel: 'Total catatan' });
+    if (m) {
+      if (monthly.length) drawColumns(m, monthly, monthlyChartOpts(monthly, 200));
+      else m.innerHTML = '<p class="dash-empty">Belum ada data.</p>';
+    }
     if (c) {
       if (last30.length) drawColumns(c, last30, { valueLabel: 'Catatan baru' });
       else c.innerHTML = '<p class="dash-empty">Belum ada data.</p>';
@@ -629,7 +739,7 @@
           if (!state || !lastSeries || w === lastW) return;
           lastW = w;
           clearTimeout(resizeTimer);
-          resizeTimer = setTimeout(() => drawCharts(lastSeries.cumulative, lastSeries.last30), 120);
+          resizeTimer = setTimeout(() => drawCharts(lastSeries.cumulative, lastSeries.monthly, lastSeries.last30), 120);
         })
       : null;
     if (ro) ro.observe($('#dash-body'));

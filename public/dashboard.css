@@ -109,8 +109,21 @@
 .dash-more:hover { color: hsl(var(--foreground)); background: hsl(var(--accent)); }
 .dash-more::after { content: ' \2192'; }
 .dash-card-head { margin-bottom: 0.75rem; }
+.dash-card-head-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
 .dash-card-head h2 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
 .dash-card-head p { margin: 0.125rem 0 0; font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
+.dash-select {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid hsl(var(--input));
+  border-radius: 6px;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.dash-select:focus { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .dash-chart { width: 100%; min-height: 200px; }
 .dash-empty { margin: 0; font-size: 0.8125rem; color: hsl(var(--muted-foreground)); }
 

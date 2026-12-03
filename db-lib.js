@@ -3,7 +3,7 @@
 const lib = require('./notes-lib');
 
 // ---------- Koneksi dari catatan ----------
-// Format baku (lihat ATURAN-AI.md): blok kode berbahasa "koneksi" di catatan <client>/<folder>/*.md
+// Format baku (lihat ATURAN-AI-TELUSUR.md): blok kode berbahasa "koneksi" di catatan <client>/<folder>/*.md
 //   nama, jenis, server, database, user, password (wajib); port, lingkungan, enkripsi,
 //   percaya-sertifikat, tls-min (opsional). Satu baris "kunci: nilai". Nilai dibaca apa adanya
 //   sampai akhir baris (password boleh berisi # atau spasi).
@@ -146,6 +146,44 @@ function periksaQuery(sql) {
   return kena.length ? 'Kata terlarang untuk query baca-saja: ' + kena.join(', ') + '.' : null;
 }
 
+// Pecah skrip multi-query berdasarkan ';' di luar string/komentar, lalu validasi tiap pernyataan.
+function pecahBatch(sql) {
+  const s = String(sql || '');
+  const bagian = [];
+  let awal = 0;
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const c = s[i];
+    const d = s[i + 1];
+    if (c === '-' && d === '-') { while (i < n && s[i] !== '\n') i++; continue; }
+    if (c === '/' && d === '*') { const e = s.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
+    if (c === "'" || c === '"' || c === '[') {
+      const tutup = c === '[' ? ']' : c;
+      i++;
+      while (i < n) {
+        if (s[i] === tutup) { if (s[i + 1] === tutup) { i += 2; continue; } break; }
+        i++;
+      }
+      i++;
+      continue;
+    }
+    if (c === ';') {
+      bagian.push(s.slice(awal, i));
+      awal = i + 1;
+    }
+    i++;
+  }
+  if (awal < n) bagian.push(s.slice(awal));
+  const daftar = bagian.map((x) => x.trim()).filter((x) => bersihkanSql(x).trim().length > 0);
+  if (!daftar.length) return { daftar: [], galat: 'Query kosong.' };
+  for (let idx = 0; idx < daftar.length; idx++) {
+    const alasan = periksaQuery(daftar[idx]);
+    if (alasan) return { daftar: [], galat: `Query #${idx + 1}: ${alasan}` };
+  }
+  return { daftar, galat: null };
+}
+
 // ---------- Format keluaran ----------
 function sel(v, lebar) {
   if (v === null || v === undefined) return 'NULL';
@@ -173,4 +211,4 @@ function samarkan(teks, k) {
   return s;
 }
 
-module.exports = { muatKoneksi, pilihKoneksi, periksaQuery, bersihkanSql, sel, tabel, samarkan };
+module.exports = { muatKoneksi, pilihKoneksi, periksaQuery, pecahBatch, bersihkanSql, sel, tabel, samarkan };

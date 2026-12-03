@@ -476,8 +476,10 @@ function buildTree(notes, dirs) {
       if (a.type === 'dir') {
         const d = envRank(a.name) - envRank(b.name);
         if (d) return d;
+        return a.name.localeCompare(b.name, 'id', { numeric: true });
       }
-      return a.name.localeCompare(b.name, 'id');
+      return (a.title || a.name).localeCompare(b.title || b.name, 'id', { numeric: true })
+        || a.name.localeCompare(b.name, 'id', { numeric: true });
     });
     node.children.forEach((c) => c.type === 'dir' && sortNode(c));
   };
