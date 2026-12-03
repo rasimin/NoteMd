@@ -297,6 +297,73 @@ function renderMd(text, dirParts, inline = false, tasks = false) {
   }
 }
 
+// Memecah HTML hasil highlight.js per baris. Span yang melintasi baris (misal komentar /* */ beberapa baris)
+// ditutup di akhir baris dan dibuka lagi di baris berikutnya, supaya tiap baris bisa dibungkus sendiri.
+function splitHighlightedLines(html) {
+  const lines = [];
+  const open = []; // tag pembuka span yang masih terbuka
+  let cur = '';
+  const re = /<span[^>]*>|<\/span>|\n|[^<\n]+|</g;
+  let m;
+  while ((m = re.exec(html))) {
+    const t = m[0];
+    if (t === '\n') {
+      lines.push(cur + '</span>'.repeat(open.length));
+      cur = open.join('');
+    } else if (t.startsWith('<span')) {
+      open.push(t);
+      cur += t;
+    } else if (t === '</span>') {
+      open.pop();
+      cur += t;
+    } else {
+      cur += t;
+    }
+  }
+  lines.push(cur + '</span>'.repeat(open.length));
+  return lines;
+}
+
+// Blok ```diff / ```diff-<bahasa>: tiap baris dibungkus span dengan kelas diff-add / diff-del / diff-ctx / diff-hunk.
+// Tanda +/- tetap ada di teks (Salin/Download menghasilkan diff utuh), isi kode diwarnai sesuai bahasa.
+function renderDiffCode(text, langRaw) {
+  const LANG_ALIAS = { cs: 'csharp', 'c#': 'csharp', js: 'javascript', ts: 'typescript', ps: 'powershell', ps1: 'powershell', vb: 'vbnet', 'vb.net': 'vbnet' };
+  const lang = langRaw ? LANG_ALIAS[langRaw] || langRaw : '';
+  const rows = String(text).replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+  const kinds = [];
+  const bodies = [];
+  for (const row of rows) {
+    const c = row[0];
+    if (row.startsWith('@@')) {
+      kinds.push('hunk');
+      bodies.push(null);
+    } else if (c === '+' || c === '-') {
+      kinds.push(c === '+' ? 'add' : 'del');
+      bodies.push(row.slice(1));
+    } else {
+      kinds.push('ctx');
+      bodies.push(c === ' ' ? row.slice(1) : row);
+    }
+  }
+  const code = bodies.filter((b) => b !== null).join('\n');
+  let codeLines;
+  if (lang && hljs.getLanguage(lang)) {
+    codeLines = splitHighlightedLines(hljs.highlight(code, { language: lang, ignoreIllegals: true }).value);
+  } else {
+    codeLines = code.split('\n').map(escapeHtml);
+  }
+  let k = 0;
+  const SIGN = { add: '+', del: '-', ctx: ' ' };
+  return rows
+    .map((row, i) => {
+      const kind = kinds[i];
+      if (kind === 'hunk') return `<span class="diff-line diff-hunk">${escapeHtml(row)}</span>`;
+      const body = codeLines[k++] || '';
+      return `<span class="diff-line diff-${kind}"><span class="diff-sign">${SIGN[kind]}</span>${body}</span>`;
+    })
+    .join('\n') + '\n';
+}
+
 marked.use({
   gfm: true,
   breaks: true,
@@ -333,6 +400,12 @@ marked.use({
       const text = typeof code === 'object' && code ? code.text : code;
       const info = typeof code === 'object' && code ? code.lang : infostring;
       const lang = String(info || '').match(/\S*/)[0].toLowerCase();
+      // ```diff atau ```diff-<bahasa> (contoh diff-csharp, diff-sql): baris +/- diberi latar hijau/merah,
+      // isi kodenya tetap diwarnai sesuai bahasa.
+      const dm = lang.match(/^diff(?:-([a-z0-9_+#.-]+))?$/);
+      if (dm) {
+        return `<pre><code class="hljs language-${escapeHtml(lang)} diff-code">${renderDiffCode(String(text), dm[1])}</code></pre>\n`;
+      }
       let html;
       if (lang && hljs.getLanguage(lang)) {
         html = hljs.highlight(String(text), { language: lang, ignoreIllegals: true }).value;

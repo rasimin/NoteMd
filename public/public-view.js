@@ -52,11 +52,121 @@
     const raw = String(lang || '').trim().toLowerCase();
     if (!raw) return 'txt';
     if (CODE_EXT_MAP[raw]) return CODE_EXT_MAP[raw];
+    if (/^diff(-|$)/.test(raw)) return 'diff';
     if (/^[a-z0-9]{1,8}$/.test(raw)) return raw;
     return 'txt';
   }
   function escHtml(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  const svgIcon = (d) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON_COLUMNS = svgIcon('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>');
+  const ICON_MAX = svgIcon('<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>');
+  const ICON_RESTORE = svgIcon('<rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/>');
+  const ICON_CLOSE = svgIcon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
+
+  // Popup "Side by side" untuk blok diff (versi halaman publik; logika sama dengan openDiffSideBySide di app.js).
+  function diffSideBySideRows(code) {
+    const rows = [];
+    let dels = [];
+    let adds = [];
+    const body = (line) => {
+      const c = line.cloneNode(true);
+      const sign = c.querySelector('.diff-sign');
+      if (sign) sign.remove();
+      return c.innerHTML;
+    };
+    const flush = () => {
+      const n = Math.max(dels.length, adds.length);
+      for (let i = 0; i < n; i++) {
+        rows.push({
+          left: i < dels.length ? { kind: 'del', html: dels[i] } : { kind: 'empty', html: '' },
+          right: i < adds.length ? { kind: 'add', html: adds[i] } : { kind: 'empty', html: '' },
+        });
+      }
+      dels = [];
+      adds = [];
+    };
+    code.querySelectorAll('.diff-line').forEach((line) => {
+      if (line.classList.contains('diff-hunk')) {
+        flush();
+        rows.push({ hunk: line.textContent });
+      } else if (line.classList.contains('diff-del')) {
+        if (adds.length) flush();
+        dels.push(body(line));
+      } else if (line.classList.contains('diff-add')) {
+        adds.push(body(line));
+      } else {
+        flush();
+        const h = body(line);
+        rows.push({ left: { kind: 'ctx', html: h }, right: { kind: 'ctx', html: h } });
+      }
+    });
+    flush();
+    return rows;
+  }
+
+  function openDiffSideBySide(block) {
+    const code = block.querySelector('pre code');
+    if (!code) return;
+    let heading = '';
+    for (let el = block.previousElementSibling; el; el = el.previousElementSibling) {
+      if (/^H[1-6]$/.test(el.tagName)) {
+        heading = el.textContent.trim();
+        break;
+      }
+    }
+    const cell = (c) => `<td class="sbs-cell sbs-${c.kind}">${c.html || ''}</td>`;
+    const rowsHtml = diffSideBySideRows(code)
+      .map((r) => (r.hunk !== undefined ? `<tr class="sbs-hunk"><td colspan="2">${escHtml(r.hunk)}</td></tr>` : `<tr>${cell(r.left)}${cell(r.right)}</tr>`))
+      .join('');
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog sbs-dialog';
+    wrap.innerHTML =
+      `<div class="dialog-overlay"></div><div class="dialog-content sbs" role="dialog" aria-modal="true" aria-label="Side by side">` +
+      `<div class="hist-head"><div><h2>Side by side</h2><p class="muted">${escHtml(heading || block.dataset.lang || '')}</p></div>` +
+      `<div class="hist-head-actions"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-sbs-max></button>` +
+      `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-close aria-label="Tutup" title="Tutup (Esc)">${ICON_CLOSE}</button></div></div>` +
+      `<div class="sbs-body"><table class="sbs-table hljs"><colgroup><col><col></colgroup>` +
+      `<thead><tr><th>Sebelum</th><th>Sesudah</th></tr></thead><tbody>${rowsHtml}</tbody></table></div></div>`;
+    document.body.appendChild(wrap);
+    const maxBtn = wrap.querySelector('[data-sbs-max]');
+    let isMax = false;
+    try { isMax = localStorage.getItem('pubSbsMax') === '1'; } catch {}
+    const applyMax = () => {
+      wrap.classList.toggle('is-max', isMax);
+      maxBtn.innerHTML = isMax ? ICON_RESTORE : ICON_MAX;
+      maxBtn.title = isMax ? 'Restore (F11)' : 'Full screen (F11)';
+      maxBtn.setAttribute('aria-label', isMax ? 'Restore' : 'Full screen');
+    };
+    const toggleMax = () => {
+      isMax = !isMax;
+      try { localStorage.setItem('pubSbsMax', isMax ? '1' : '0'); } catch {}
+      applyMax();
+    };
+    applyMax();
+    const onKey = (e) => {
+      if (e.key === 'F11') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleMax();
+      } else if (e.key === 'Escape') {
+        e.stopPropagation();
+        close();
+      }
+    };
+    const close = () => {
+      document.removeEventListener('keydown', onKey, true);
+      wrap.remove();
+    };
+    document.addEventListener('keydown', onKey, true);
+    wrap.querySelector('.dialog-overlay').addEventListener('click', close);
+    wrap.querySelector('[data-close]').addEventListener('click', close);
+    maxBtn.addEventListener('click', toggleMax);
+    wrap.querySelector('.hist-head').addEventListener('dblclick', (e) => {
+      if (!e.target.closest('button')) toggleMax();
+    });
   }
 
   // Blok kode: samakan header, tombol Download, dan tombol Salin seperti tampilan lokal
@@ -77,6 +187,18 @@
       `</span></div>`;
     pre.parentNode.insertBefore(wrap, pre);
     wrap.appendChild(pre);
+
+    // Blok diff yang berisi baris hapus (-) dan tambah (+): tombol "Side by side" (sama seperti tampilan lokal).
+    if (code && code.classList.contains('diff-code') && code.querySelector('.diff-del') && code.querySelector('.diff-add')) {
+      const sbsBtn = document.createElement('button');
+      sbsBtn.type = 'button';
+      sbsBtn.className = 'btn btn-ghost btn-sm';
+      sbsBtn.title = 'Lihat sebelum dan sesudah berdampingan';
+      sbsBtn.innerHTML = `${ICON_COLUMNS}<span>Side by side</span>`;
+      sbsBtn.addEventListener('click', () => openDiffSideBySide(wrap));
+      const actions = wrap.querySelector('.code-actions');
+      actions.insertBefore(sbsBtn, actions.firstChild);
+    }
 
     const dlBtn = wrap.querySelector('[data-pub-code-dl]');
     const copyBtn = wrap.querySelector('[data-pub-code-copy]');
