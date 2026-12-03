@@ -61,6 +61,11 @@
     bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
     clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
     move: '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>',
+    maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    restore: '<rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2"/>',
+    zoomIn: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    zoomOut: '<path d="M5 12h14"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   };
   const icon = (name, cls = '') =>
     `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -1684,6 +1689,119 @@
     document.body.appendChild(ov);
     if (window.gsap) gsap.fromTo(viewerEl, { opacity: 0, y: 12, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,transform' });
     ov.querySelector('[data-code-close]').focus({ preventScroll: true });
+    attachViewerSizing(ov, viewerEl, 'codeViewerSize');
+  }
+
+  // Ukuran jendela viewer overlay: perbesar/perkecil (tombol atau seret sudut kanan bawah),
+  // full screen/restore (tombol atau klik ganda bilah judul). Ukuran diingat di localStorage.
+  function attachViewerSizing(ov, viewerEl, storeKey) {
+    const bar = viewerEl.querySelector('.viewer-bar');
+    const closeBtn = bar && bar.querySelector('.viewer-close');
+    if (!bar || !closeBtn) return;
+    let st = {};
+    try {
+      st = JSON.parse(store.get(storeKey, '{}')) || {};
+    } catch {
+      st = {};
+    }
+    const save = () => store.set(storeKey, JSON.stringify(st));
+    const tools = document.createElement('span');
+    tools.className = 'viewer-size-tools';
+    tools.innerHTML = `<button type="button" class="btn btn-ghost btn-sm viewer-size-btn" data-vs="out" title="Kecilkan jendela">${icon('zoomOut')}</button><button type="button" class="btn btn-ghost btn-sm viewer-size-btn" data-vs="in" title="Besarkan jendela">${icon('zoomIn')}</button><button type="button" class="btn btn-ghost btn-sm viewer-size-btn" data-vs="max"></button>`;
+    bar.insertBefore(tools, closeBtn);
+    const maxBtn = tools.querySelector('[data-vs="max"]');
+    const grip = document.createElement('div');
+    grip.className = 'viewer-grip';
+    grip.title = 'Seret untuk mengubah ukuran';
+    viewerEl.appendChild(grip);
+
+    const clampW = (w) => Math.max(360, Math.min(window.innerWidth - 16, Math.round(w)));
+    const clampH = (h) => Math.max(240, Math.min(window.innerHeight - 16, Math.round(h)));
+    const apply = () => {
+      ov.classList.toggle('is-max', !!st.max);
+      ov.classList.toggle('is-sized', !st.max && !!st.w);
+      if (!st.max && st.w) {
+        viewerEl.style.width = clampW(st.w) + 'px';
+        viewerEl.style.height = clampH(st.h) + 'px';
+      } else {
+        viewerEl.style.width = '';
+        viewerEl.style.height = '';
+      }
+      maxBtn.innerHTML = st.max ? icon('restore') : icon('maximize');
+      maxBtn.title = st.max ? 'Restore (F11)' : 'Full screen (F11)';
+      maxBtn.setAttribute('aria-pressed', st.max ? 'true' : 'false');
+    };
+    const curSize = () => {
+      const r = viewerEl.getBoundingClientRect();
+      return { w: r.width, h: r.height };
+    };
+    const step = (dir) => {
+      const { w, h } = curSize();
+      st.max = false;
+      st.w = clampW(w * (dir > 0 ? 1.15 : 0.87));
+      st.h = clampH(h * (dir > 0 ? 1.15 : 0.87));
+      apply();
+      save();
+    };
+    const toggleMax = () => {
+      st.max = !st.max;
+      apply();
+      save();
+    };
+    tools.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-vs]');
+      if (!b) return;
+      e.stopPropagation();
+      if (b.dataset.vs === 'max') toggleMax();
+      else step(b.dataset.vs === 'in' ? 1 : -1);
+    });
+    bar.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button, a, input')) return;
+      toggleMax();
+    });
+    grip.addEventListener('pointerdown', (e) => {
+      if (st.max) return;
+      e.preventDefault();
+      const start = curSize();
+      const sx = e.clientX;
+      const sy = e.clientY;
+      // Viewer berada di tengah, jadi tiap piksel seret menambah dua kali lebar/tinggi.
+      const onMove = (ev) => {
+        st.w = clampW(start.w + (ev.clientX - sx) * 2);
+        st.h = clampH(start.h + (ev.clientY - sy) * 2);
+        apply();
+      };
+      const onUp = () => {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        ov.classList.remove('is-resizing');
+        save();
+        // Lepas mouse di luar viewer memicu klik pada overlay; jangan sampai menutupnya.
+        const eat = (ce) => {
+          ce.stopPropagation();
+          ce.preventDefault();
+        };
+        ov.addEventListener('click', eat, { capture: true, once: true });
+        setTimeout(() => ov.removeEventListener('click', eat, { capture: true }), 0);
+      };
+      ov.classList.add('is-resizing');
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+    });
+    const onKey = (e) => {
+      if (!ov.isConnected) {
+        document.removeEventListener('keydown', onKey, true);
+        return;
+      }
+      if (document.querySelector('.dialog-overlay')) return;
+      if (e.key === 'F11') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleMax();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    apply();
   }
 
   function loadScriptOnce(src) {
@@ -4679,15 +4797,42 @@
   // ---------- Kelola catatan & folder ----------
   const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
-  function toast(message) {
+  // opts.action = { label, onClick }: tombol aksi (mis. Undo) yang hanya berlaku selama toast tampil.
+  function toast(message, opts = {}) {
     let t = $('#toast');
     if (!t) {
       t = document.createElement('div');
       t.id = 'toast';
       t.className = 'toast';
       document.body.appendChild(t);
+      // Timer berhenti selama kursor di atas toast agar sempat menekan tombolnya.
+      t.addEventListener('mouseenter', () => clearTimeout(t._timer));
+      t.addEventListener('mouseleave', () => {
+        if (!t.hidden && t._hide) t._timer = setTimeout(t._hide, 1500);
+      });
     }
-    t.textContent = message;
+    t.textContent = '';
+    const msg = document.createElement('span');
+    msg.className = 'toast-msg';
+    msg.textContent = message;
+    t.appendChild(msg);
+    const action = opts.action;
+    t.classList.toggle('has-action', !!action);
+    if (action) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'toast-action';
+      b.innerHTML = (action.icon ? icon(action.icon) : '') + `<span>${esc(action.label)}</span>`;
+      b.addEventListener('click', () => {
+        if (b.disabled) return;
+        b.disabled = true;
+        clearTimeout(t._timer);
+        t.hidden = true;
+        action.onClick();
+      });
+      t.appendChild(b);
+    }
+    const duration = opts.duration || (action ? 7000 : 3500);
     t.hidden = false;
     clearTimeout(t._timer);
     if (window.gsap) {
@@ -4697,7 +4842,7 @@
         { opacity: 0, y: 20, scale: 0.92 },
         { opacity: 1, y: 0, scale: 1, duration: 0.28, ease: 'back.out(1.5)' }
       );
-      t._timer = setTimeout(() => {
+      t._hide = () => {
         gsap.to(t, {
           opacity: 0,
           y: 12,
@@ -4708,10 +4853,11 @@
             t.hidden = true;
           },
         });
-      }, 3500);
+      };
     } else {
-      t._timer = setTimeout(() => (t.hidden = true), 3500);
+      t._hide = () => (t.hidden = true);
     }
+    t._timer = setTimeout(t._hide, duration);
   }
 
   async function api(url, body) {
@@ -5585,7 +5731,7 @@
     }
   });
 
-  async function actionMove(from, toFolder, newName) {
+  async function actionMove(from, toFolder, newName, isUndo = false) {
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
       return;
@@ -5607,7 +5753,19 @@
     store.set('collapsed', JSON.stringify([...collapsed]));
     const viewing = currentPath === from || currentPath.startsWith(from + '/');
     await loadTree();
-    toast('Dipindahkan ke ' + (toFolder || 'AI Note (utama)'));
+    if (isUndo) {
+      toast('Pemindahan dibatalkan, kembali ke ' + (toFolder || 'AI Note (utama)'));
+    } else {
+      const oldName = from.split('/').pop();
+      const renamed = r.path.split('/').pop() !== oldName;
+      toast('Dipindahkan ke ' + (toFolder || 'AI Note (utama)'), {
+        action: {
+          label: 'Undo',
+          icon: 'undo',
+          onClick: () => actionMove(r.path, parentOf(from), renamed ? oldName : undefined, true),
+        },
+      });
+    }
     if (viewing) location.hash = hashFor(remap(currentPath));
     else route();
   }
