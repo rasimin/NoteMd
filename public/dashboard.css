@@ -336,3 +336,13 @@
 .dash-chart-big { min-height: 280px; margin: 0.75rem 0 1rem; }
 .dash-modal-table { border-top: 1px solid hsl(var(--border)); }
 .dash-modal-body .nowrap { white-space: nowrap; }
+
+/* Kartu KPI yang bisa diklik (Link rusak) */
+.dash-kpi.is-clickable { cursor: pointer; transition: border-color 0.15s, background-color 0.15s; }
+.dash-kpi.is-clickable:hover { border-color: hsl(var(--primary) / 0.6); background: hsl(var(--muted) / 0.4); }
+.dash-kpi.is-clickable:focus-visible { outline: 2px solid hsl(var(--ring, var(--primary))); outline-offset: 2px; }
+.dash-links-view { margin-top: 0.75rem; }
+.dash-links-path { margin: 0 0 0.5rem; font-size: 0.75rem; color: hsl(var(--muted-foreground)); word-break: break-all; }
+.dash-links-table { width: 100%; font-size: 0.8125rem; }
+.dash-links-table code { word-break: break-all; }
+.dash-links-reason { color: hsl(0 72% 58%); }

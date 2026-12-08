@@ -2045,6 +2045,152 @@ function trashEntries() {
   return out;
 }
 
+// ---------- Dashboard: link rusak dan backlink antar catatan ----------
+// Link yang diperiksa (di luar blok kode dan `kode inline`): [teks](tujuan), ![gambar](tujuan),
+// <img src> / <a href>, dan [[wikilink]]. Link http(s)/mailto/#anchor tidak diperiksa.
+// Tujuan relatif dihitung dari folder catatan, sama seperti saat link diklik di aplikasi.
+function analyzeLinks(sources, index) {
+  const byBase = new Map(); // nama file tanpa .md (huruf kecil) -> [path]
+  for (const { path: p } of index.values()) {
+    const base = p.split('/').pop().replace(/\.md$/i, '').toLowerCase();
+    if (!byBase.has(base)) byBase.set(base, []);
+    byBase.get(base).push(p);
+  }
+  const incoming = new Map(); // path tujuan -> Map(path sumber -> jumlah)
+  const addBacklink = (target, from) => {
+    if (target === from) return;
+    if (!incoming.has(target)) incoming.set(target, new Map());
+    const m = incoming.get(target);
+    m.set(from, (m.get(from) || 0) + 1);
+  };
+  const noteAt = (rel) => index.get(rel.toLowerCase()) || null;
+  const exists = (abs) => {
+    try {
+      fs.accessSync(abs);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const decode = (s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  };
+  const normRel = (baseDir, target) => {
+    const out = [];
+    for (const s of (baseDir ? baseDir.split('/') : []).concat(target.split('/'))) {
+      if (s === '..') {
+        if (!out.length) return null; // keluar dari folder catatan
+        out.pop();
+      } else if (s && s !== '.') out.push(s);
+    }
+    return out.join('/');
+  };
+
+  const broken = [];
+  for (const src of sources) {
+    const baseDir = src.path.includes('/') ? src.path.slice(0, src.path.lastIndexOf('/')) : '';
+    const bad = [];
+    const lines = src.text.split(/\r?\n/);
+    let i = 0;
+    if (lines[0] && lines[0].trim() === '---') {
+      for (i = 1; i < lines.length && lines[i].trim() !== '---'; i++);
+      i++;
+    }
+    let fence = null;
+    for (; i < lines.length; i++) {
+      const raw = lines[i];
+      const fm = raw.match(/^\s*(`{3,}|~{3,})/);
+      if (fence) {
+        if (fm && fm[1][0] === fence[0] && fm[1].length >= fence.length && !raw.trim().slice(fm[1].length).trim()) fence = null;
+        continue;
+      }
+      if (fm) {
+        fence = fm[1];
+        continue;
+      }
+      if (/^( {4}|\t)/.test(raw) && !/^\s*([-*+]|\d+\.)\s/.test(raw)) continue; // blok kode berindentasi
+      const line = raw.replace(/(`+)[\s\S]*?\1/g, (m) => ' '.repeat(m.length));
+      const found = [];
+      for (const m of line.matchAll(/(!?)\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:\s+["'(][^)]*)?\s*\)/g)) {
+        found.push({ kind: m[1] ? 'gambar' : 'link', text: m[2], target: m[3].replace(/^<|>$/g, '') });
+      }
+      for (const m of line.matchAll(/<(img|a)\b[^>]*?\s(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+        found.push({ kind: m[1].toLowerCase() === 'img' ? 'gambar' : 'link', text: '', target: m[2] });
+      }
+      for (const m of line.matchAll(/\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g)) {
+        found.push({ kind: 'wiki', text: (m[2] || m[1]).trim(), target: m[1].trim() });
+      }
+      for (const f of found) {
+        const t = f.target.trim();
+        if (!t) continue;
+        const report = (reason) => bad.push({ line: i + 1, kind: f.kind, text: f.text, target: t, reason });
+        if (f.kind === 'wiki') {
+          let name = t.replace(/\\/g, '/');
+          if (name.includes('/')) {
+            const hit = noteAt(/\.md$/i.test(name) ? name : name + '.md');
+            if (hit) addBacklink(hit.path, src.path);
+            else report('Wikilink tidak cocok dengan catatan mana pun');
+            continue;
+          }
+          name = name.replace(/\.md$/i, '').toLowerCase();
+          const hits = byBase.get(name) || [];
+          if (!hits.length) report('Wikilink tidak cocok dengan catatan mana pun');
+          else for (const h of hits) addBacklink(h, src.path);
+          continue;
+        }
+        if (t.startsWith('#') || /^(https?|mailto|tel|ftp|data|ainote-open):/i.test(t) || t.startsWith('//')) continue;
+        if (/^file:/i.test(t)) {
+          const p = decode(t.replace(/^file:\/*/i, '').split(/[?#]/)[0]).replace(/\\/g, '/');
+          const segs = p.split('/').filter(Boolean);
+          let hit = null;
+          for (let k = 0; k < segs.length && !hit; k++) hit = noteAt(segs.slice(k).join('/'));
+          if (hit) addBacklink(hit.path, src.path);
+          else if (!exists(p)) report('File di disk tidak ditemukan');
+          continue;
+        }
+        if (/^[a-z][a-z0-9+.-]*:/i.test(t)) continue; // skema lain (vscode:, onenote:, ...)
+        let rel;
+        const clean = decode(t.split(/[?#]/)[0]).replace(/\\/g, '/');
+        if (!clean) continue;
+        if (clean.startsWith('/files/')) rel = normRel('', clean.slice(7));
+        else if (clean.startsWith('/')) continue; // route aplikasi
+        else rel = normRel(baseDir, clean);
+        if (rel === null) {
+          report('Tujuan berada di luar folder catatan');
+          continue;
+        }
+        const isMd = /\.md$/i.test(rel);
+        const note = isMd ? noteAt(rel) : null;
+        if (note) {
+          addBacklink(note.path, src.path);
+          continue;
+        }
+        if (exists(path.join(ROOT, ...rel.split('/')))) continue;
+        report(isMd ? 'Catatan tidak ditemukan' : f.kind === 'gambar' ? 'Gambar tidak ditemukan' : rel.includes(ATT + '/') ? 'Lampiran tidak ditemukan' : 'File/folder tidak ditemukan');
+      }
+    }
+    if (bad.length) broken.push({ path: src.path, title: src.title, client: src.client, links: bad });
+  }
+
+  const titleFor = (p) => (index.get(p.toLowerCase()) || {}).title || p.split('/').pop().replace(/\.md$/i, '');
+  for (const d of broken) d.backlinks = incoming.has(d.path) ? incoming.get(d.path).size : 0;
+  broken.sort((a, b) => b.links.length - a.links.length || a.path.localeCompare(b.path, 'id'));
+  const backlinks = [...incoming.entries()]
+    .map(([p, from]) => ({
+      path: p,
+      title: titleFor(p),
+      client: p.includes('/') ? p.split('/')[0] : '',
+      count: from.size,
+      from: [...from.entries()].map(([fp, n]) => ({ path: fp, title: titleFor(fp), n })).sort((a, b) => a.path.localeCompare(b.path, 'id')),
+    }))
+    .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path, 'id'));
+  return { broken, backlinks };
+}
+
 // ---------- Dashboard: statistik folder catatan, hanya dihitung saat pengguna menekan "Scan" ----------
 function scanDashboard() {
   const t0 = Date.now();
@@ -2061,6 +2207,8 @@ function scanDashboard() {
   const issueList = [];
   let changed7 = 0;
   let changed30 = 0;
+  const linkIndex = new Map(); // path relatif huruf kecil -> { path, title }
+  const linkSources = []; // { path, title, client, text } untuk analisis link
 
   const clientOf = (name) => {
     if (!clients.has(name)) {
@@ -2126,6 +2274,9 @@ function scanDashboard() {
           }
         }
         walk(full, [...parts, e.name]);
+      } else if (e.isFile() && /\.md$/i.test(e.name) && !parts.length) {
+        // Catatan di akar tidak masuk statistik, tapi tetap bisa menjadi tujuan link.
+        linkIndex.set(e.name.toLowerCase(), { path: e.name, title: e.name.replace(/\.md$/i, '') });
       } else if (e.isFile() && /\.md$/i.test(e.name) && parts.length) {
         let text = '';
         let st;
@@ -2137,6 +2288,13 @@ function scanDashboard() {
         }
         if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
         const { meta, body } = parseFrontmatter(text);
+        {
+          const rel = [...parts, e.name].join('/');
+          const tm0 = body.match(/^#\s+(.+)$/m);
+          const title = tm0 ? tm0[1].trim() : e.name.replace(/\.md$/i, '');
+          linkIndex.set(rel.toLowerCase(), { path: rel, title });
+          linkSources.push({ path: rel, title, client: parts[0], text });
+        }
         const cMs = parseDate(meta.dibuat) ?? st.birthtimeMs;
         const mMs = parseDate(meta.diubah) ?? st.mtimeMs;
         totals.notes++;
@@ -2168,11 +2326,22 @@ function scanDashboard() {
 
   // Catatan langsung di akar (AGENTS.md, ATURAN-AI.md, ...) tidak dihitung sebagai milik client.
   recent.sort((a, b) => b.modified - a.modified);
+  const links = analyzeLinks(linkSources, linkIndex);
   return {
-    version: 2, // naikkan bila bentuk data berubah, supaya hasil scan lama di browser tidak dipakai
+    version: 3, // naikkan bila bentuk data berubah, supaya hasil scan lama di browser tidak dipakai
     scannedAt: now,
     durationMs: Date.now() - t0,
-    totals: { ...totals, trash: trashCount(), changed7, changed30 },
+    totals: {
+      ...totals,
+      trash: trashCount(),
+      changed7,
+      changed30,
+      brokenDocs: links.broken.length,
+      brokenLinks: links.broken.reduce((s, d) => s + d.links.length, 0),
+      linkedNotes: links.backlinks.length,
+    },
+    brokenLinks: links.broken,
+    backlinks: links.backlinks,
     clients: [...clients.values()].sort((a, b) => b.notes - a.notes || a.name.localeCompare(b.name, 'id')),
     createdByMonth: created,
     createdByDay: createdDay,

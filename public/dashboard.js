@@ -35,7 +35,7 @@
   let tip = null;
 
   // Hasil scan dari versi lama (bentuk datanya beda) tidak dipakai; pengguna diminta scan ulang.
-  const SCAN_VERSION = 2;
+  const SCAN_VERSION = 3;
   let staleCache = false;
   function loadCached() {
     staleCache = false;
@@ -128,6 +128,7 @@
       const q = filter.value.trim().toLowerCase();
       body.querySelectorAll('tbody tr').forEach((tr) => {
         if (tr.classList.contains('dash-row-detail')) return;
+        if (tr.parentElement.closest('.dash-row-detail')) return; // tabel di dalam rincian
         const own = tr.textContent.toLowerCase();
         const det = tr.nextElementSibling && tr.nextElementSibling.classList.contains('dash-row-detail') ? tr.nextElementSibling : null;
         const detHit = !!(q && det && det.textContent.toLowerCase().includes(q));
@@ -146,10 +147,10 @@
   // ---------- Tabel dengan bar (popup) ----------
   // columns: [{ key, label, num?, link?(row) }]; bar digambar di kolom angka yang sedang dipakai mengurutkan
   // (atau `barKey` bila urutan berdasarkan kolom teks). detail(row) -> html baris rincian yang bisa dibuka.
-  function barTable(box, { columns, rows, sortKey, sortDir = 'desc', barKey, detail }, refilter) {
+  function barTable(box, { columns, rows, sortKey, sortDir = 'desc', barKey, detail, initialOpen = [] }, refilter) {
     let key = sortKey;
     let dir = sortDir;
-    const open = new Set();
+    const open = new Set(initialOpen);
     const draw = () => {
       const col = columns.find((c) => c.key === key);
       const sorted = rows.slice().sort((a, b) => {
@@ -456,6 +457,79 @@
   }
 
   // ---------- Render isi ----------
+  // ---------- Popup link rusak & backlink ----------
+  // Dua tampilan: dokumen yang punya link rusak (rincian per link) dan catatan yang dirujuk catatan lain.
+  function linksPopup(box, d, refilter) {
+    const broken = d.brokenLinks || [];
+    const back = d.backlinks || [];
+    const titles = {};
+    for (const x of broken) titles[x.path] = x.title;
+    for (const x of back) titles[x.path] = x.title;
+    const titleOf = (p) => titles[p] || p.split('/').pop().replace(/\.md$/i, '');
+    const KIND = { link: 'Link', gambar: 'Gambar', wiki: 'Wikilink' };
+    let mode = broken.length ? 'broken' : 'back';
+    const draw = () => {
+      box.innerHTML = `<div class="dash-range" role="group" aria-label="Tampilan">
+          <button type="button" data-lmode="broken" class="${mode === 'broken' ? 'is-on' : ''}">Link rusak (${num(broken.length)} dokumen)</button>
+          <button type="button" data-lmode="back" class="${mode === 'back' ? 'is-on' : ''}">Backlink (${num(back.length)} catatan dirujuk)</button>
+        </div><div class="dash-links-view"></div>`;
+      const view = box.querySelector('.dash-links-view');
+      if (mode === 'broken') {
+        if (!broken.length) {
+          view.innerHTML = '<p class="dash-empty">Tidak ada link rusak. Semua link ke catatan, gambar, dan lampiran ditemukan.</p>';
+          refilter();
+          return;
+        }
+        barTable(view, {
+          columns: [
+            { key: 'path', label: 'Dokumen', fmt: titleOf, link: (r) => hashFor(r.path) },
+            { key: 'client', label: 'Client' },
+            { key: 'count', label: 'Link rusak', num: true },
+            { key: 'backlinks', label: 'Dirujuk oleh', num: true },
+          ],
+          rows: broken.map((x) => ({ ...x, count: x.links.length })),
+          sortKey: 'count',
+          barKey: 'count',
+          initialOpen: broken.length <= 10 ? broken.map((x) => x.path) : [],
+          detail: (r) =>
+            `<p class="dash-links-path">${esc(r.path)}</p><div class="dash-table-scroll"><table class="dash-links-table"><thead><tr><th class="num">Baris</th><th>Jenis</th><th>Teks</th><th>Tujuan</th><th>Masalah</th></tr></thead><tbody>${r.links
+              .map(
+                (l) =>
+                  `<tr><td class="num">${num(l.line)}</td><td>${esc(KIND[l.kind] || l.kind)}</td><td>${esc(l.text || '–')}</td><td><code>${esc(l.target)}</code></td><td class="dash-links-reason">${esc(l.reason)}</td></tr>`,
+              )
+              .join('')}</tbody></table></div>`,
+        }, refilter);
+      } else {
+        if (!back.length) {
+          view.innerHTML = '<p class="dash-empty">Belum ada catatan yang saling merujuk.</p>';
+          refilter();
+          return;
+        }
+        barTable(view, {
+          columns: [
+            { key: 'path', label: 'Catatan', fmt: titleOf, link: (r) => hashFor(r.path) },
+            { key: 'client', label: 'Client' },
+            { key: 'count', label: 'Dirujuk oleh', num: true },
+          ],
+          rows: back,
+          sortKey: 'count',
+          barKey: 'count',
+          detail: (r) =>
+            `<p class="dash-links-path">${esc(r.path)}</p><ul class="dash-issue-list">${r.from
+              .map((f) => `<li><a href="${esc(hashFor(f.path))}">${esc(f.title)}</a> <span class="muted">${esc(f.path)}${f.n > 1 ? ` · ${num(f.n)} link` : ''}</span></li>`)
+              .join('')}</ul>`,
+        }, refilter);
+      }
+    };
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-lmode]');
+      if (!b || b.dataset.lmode === mode) return;
+      mode = b.dataset.lmode;
+      draw();
+    });
+    draw();
+  }
+
   function renderBody() {
     const body = $('#dash-body');
     if (!body) return;
@@ -585,6 +659,10 @@
             barKey: 'bytes',
           }, refilter),
       },
+      links: {
+        title: 'Link rusak & backlink',
+        render: (box, refilter) => linksPopup(box, d, refilter),
+      },
       recent: {
         title: 'Catatan terakhir diubah',
         body: tableOf(['Judul', 'Lokasi', 'Diubah'], d.recent.map((r) => [link(hashFor(r.path), r.title), r.path.split('/').slice(0, -1).join('/'), { html: `<span class="nowrap">${esc(dtFmt.format(new Date(r.modified)))}</span>` }])),
@@ -592,8 +670,8 @@
     };
     const more = (key, n) => ({ key, label: n ? `Lihat semua (${num(n)})` : 'Lihat detail' });
 
-    const kpi = (label, value, note) =>
-      `<div class="dash-kpi"><span class="dash-kpi-label">${esc(label)}</span><span class="dash-kpi-value">${value}</span>${note ? `<span class="dash-kpi-note">${note}</span>` : ''}</div>`;
+    const kpi = (label, value, note, pop) =>
+      `<div class="dash-kpi${pop ? ' is-clickable' : ''}"${pop ? ` data-pop="${esc(pop)}" role="button" tabindex="0" title="Klik untuk melihat detail"` : ''}><span class="dash-kpi-label">${esc(label)}</span><span class="dash-kpi-value">${value}</span>${note ? `<span class="dash-kpi-note">${note}</span>` : ''}</div>`;
 
     body.innerHTML = `
       <div class="dash-kpis">
@@ -606,6 +684,7 @@
         ${kpi('Diubah 7 hari', num(T.changed7), `${num(T.changed30)} dalam 30 hari`)}
         ${kpi('Jumlah kata', num(T.words))}
         ${kpi('Sampah', num(T.trash), 'item')}
+        ${kpi('Link rusak', num(T.brokenDocs), T.brokenDocs ? `${num(T.brokenLinks)} link di ${num(T.brokenDocs)} dokumen` : 'semua link aman', 'links')}
       </div>
       <div class="dash-grid-2">
         ${card('Pertumbuhan catatan', 'Total catatan kumulatif berdasarkan tanggal dibuat', '<div class="dash-chart" id="dash-growth"></div>', more('growth'))}
@@ -633,7 +712,17 @@
     bindHbars($('#dash-size'), top(sizes), (x) =>
       `<strong>${esc(x.label)}</strong><span>Total: <b>${esc(bytes(x.c.bytes || 0))}</b></span><span>Catatan (.md): ${esc(bytes(x.c.noteBytes || 0))}</span><span>Lampiran: ${esc(bytes(x.c.attachmentBytes || 0))} (${num(x.c.attachments)} file)</span>`,
     );
-    body.querySelectorAll('[data-pop]').forEach((b) => b.addEventListener('click', () => openPopup(b.dataset.pop)));
+    body.querySelectorAll('[data-pop]').forEach((b) => {
+      b.addEventListener('click', () => openPopup(b.dataset.pop));
+      if (b.getAttribute('role') === 'button') {
+        b.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openPopup(b.dataset.pop);
+          }
+        });
+      }
+    });
     const yearEl = $('#dash-monthly-year');
     if (yearEl) {
       yearEl.addEventListener('change', () => {
