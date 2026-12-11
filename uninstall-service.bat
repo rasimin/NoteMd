@@ -1,5 +1,5 @@
 @echo off
-title Uninstall AI Note Windows Service
+title Uninstall ArcaNoe Windows Service
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
@@ -7,7 +7,7 @@ cd /d "%~dp0"
 net session >nul 2>&1
 if %errorLevel% neq 0 (
     echo ========================================================
-    echo   AI NOTE - UNINSTALL WINDOWS SERVICE
+    echo   ARCANOE - UNINSTALL WINDOWS SERVICE
     echo ========================================================
     echo [INFO] Memerlukan hak akses Administrator untuk mencopot Service.
     echo Membuka dialog UAC Windows...
@@ -16,26 +16,26 @@ if %errorLevel% neq 0 (
 )
 
 echo ========================================================
-echo   AI NOTE - UNINSTALL WINDOWS SERVICE
+echo   ARCANOE - UNINSTALL WINDOWS SERVICE
 echo ========================================================
 echo.
 
 :: Hentikan service jika sedang berjalan
-echo [INFO] Menghentikan service "AINote" jika sedang aktif...
-net stop AINote >nul 2>&1
+echo [INFO] Menghentikan service "ArcaNoe" jika sedang aktif...
+net stop ArcaNoe >nul 2>&1
 
 :: Jalankan script pencopotan service
-echo [INFO] Menghapus pendaftaran service "AINote"...
+echo [INFO] Menghapus pendaftaran service "ArcaNoe"...
 node "service-uninstall.js"
 
 :: Hapus via sc jika masih tersisa
-sc delete AINote >nul 2>&1
+sc delete ArcaNoe >nul 2>&1
 
 echo.
 echo ========================================================
 echo   SELESAI!
 echo ========================================================
-echo Service "AINote" telah berhasil dicopot dari Windows.
+echo Service "ArcaNoe" telah berhasil dicopot dari Windows.
 echo.
 pause
 

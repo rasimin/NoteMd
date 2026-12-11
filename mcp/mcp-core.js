@@ -29,9 +29,22 @@ function loadMcpConfig() {
     const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''));
     return { ...defaults, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
   } catch (err) {
-    console.error('[ai-note-mcp] Gagal membaca mcp-config.json, memakai bawaan:', err.message);
+    console.error('[arcanoe-mcp] Gagal membaca mcp-config.json, memakai bawaan:', err.message);
     return defaults;
   }
+}
+
+// Ubah sebagian isi mcp-config.json (mis. { httpEnabled: false }) tanpa menghapus pengaturan lain.
+function saveMcpConfigPatch(patch) {
+  let raw = {};
+  try {
+    raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^﻿/, '')) || {};
+  } catch {}
+  const next = { ...raw, ...patch };
+  const tmp = `${CONFIG_FILE}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmp, CONFIG_FILE);
+  return loadMcpConfig();
 }
 
 function readRulesText() {
@@ -179,7 +192,7 @@ function slugify(s) {
 
 function createMcpServer() {
   const server = new McpServer(
-    { name: 'ai-note', version: '1.0.0' },
+    { name: 'arcanoe', version: '1.0.0' },
     { instructions: readRulesText() },
   );
 
@@ -208,7 +221,7 @@ server.registerTool(
 server.registerTool(
   'list_folders',
   {
-    description: 'Daftar folder catatan di AI Note beserta jumlah catatannya.',
+    description: 'Daftar folder catatan di ArcaNoe beserta jumlah catatannya.',
     inputSchema: {
       client: z.string().optional().describe('Filter satu client, mis. victoria, btn, umum'),
       folder: z.string().optional().describe('Filter folder tertentu, mis. victoria/akses'),
@@ -745,7 +758,7 @@ async function withDbConn(args, fn) {
   const k = tunggal;
   if (k.lingkungan === 'prod' && (!cfg.allowProd || !args.allowProd)) {
     return textResult(
-      `Koneksi "${k.nama}" adalah PROD dan diblokir secara default di MCP. Pastikan ada izin eksplisit Rasimin dan "allowProd": true di mcp-config.json.`,
+      `Koneksi "${k.nama}" adalah PROD. Database prod tidak dapat diakses dari ArcaNoe; koneksi ini di catatan hanya sebagai referensi. Cek data prod harus dilakukan langsung oleh tim yang punya akses, atau gunakan koneksi uat/local.`,
       true,
     );
   }
@@ -776,7 +789,7 @@ server.registerTool(
       searchBody: z.boolean().optional().describe('Khusus mode=search: cari juga di dalam isi kode SP/view'),
       client: z.string().optional(),
       env: z.string().optional(),
-      allowProd: z.boolean().optional().describe('Wajib true + allowProd=true di config + izin Rasimin untuk prod'),
+      allowProd: z.boolean().optional().describe('Tidak perlu diisi; database prod tidak dapat diakses dari ArcaNoe'),
     },
     annotations: { readOnlyHint: true },
   },
@@ -872,6 +885,7 @@ module.exports = {
   CONFIG_FILE,
   RULES_FILE,
   loadMcpConfig,
+  saveMcpConfigPatch,
   readRulesText,
   createMcpServer,
 };

@@ -2,7 +2,7 @@
   "id": "/cepat",
   "name": "Note Cepat",
   "short_name": "Note Cepat",
-  "description": "Catatan cepat AI Note",
+  "description": "Catatan cepat ArcaNoe",
   "start_url": "/cepat",
   "scope": "/cepat",
   "display": "standalone",

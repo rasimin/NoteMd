@@ -51,7 +51,7 @@
   const iconSvg = (name) =>
     `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
   el.folderIcon.innerHTML = SVG(ICONS.folder, 14);
-  el.homeLink.innerHTML = SVG('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>', 14) + '<span>Buka AI Note lengkap</span>';
+  el.homeLink.innerHTML = SVG('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>', 14) + '<span>Buka ArcaNoe lengkap</span>';
   function syncThemeIcon() {
     const dark = document.documentElement.classList.contains('dark');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -581,7 +581,7 @@
     renderTabs();
     if (!res) {
       setStatus('Server tidak terjangkau (tersimpan di browser)', 'err');
-      showBanner('AI Note belum berjalan. Jalankan restart.bat — tulisan diamankan sementara di browser.', [
+      showBanner('ArcaNoe belum berjalan. Jalankan restart.bat — tulisan diamankan sementara di browser.', [
         { label: 'Coba lagi', primary: true, onClick: () => flushTabSave(tab.id, { autosave: false }) },
       ]);
       return;
@@ -932,7 +932,7 @@
     uploadAndInsert(files, range);
   }, true);
 
-  // ---------- Folders Tree Picker (sama seperti dialog Catatan baru di AI Note) ----------
+  // ---------- Folders Tree Picker (sama seperti dialog Catatan baru di ArcaNoe) ----------
   function countFiles(node) {
     if (!node) return 0;
     if (node.type === 'file') return 1;
@@ -949,7 +949,7 @@
     } catch {}
     const tree = cachedTree
       ? JSON.parse(JSON.stringify(cachedTree))
-      : { type: 'dir', name: 'AI Note', path: '', children: [] };
+      : { type: 'dir', name: 'ArcaNoe', path: '', children: [] };
     if (!Array.isArray(tree.children)) tree.children = [];
     if (!tree.children.some((c) => c.type === 'dir' && c.path === QUICK_FOLDER)) {
       tree.children.push({ type: 'dir', name: QUICK_FOLDER, path: QUICK_FOLDER, children: [] });
@@ -1474,7 +1474,7 @@
       const name = firstLineOf(tab.content) || baseNameOf(tab.path) || 'catatan ini';
       panel.innerHTML = `
         <h2 class="qc-modal-title">Buang ke Sampah?</h2>
-        <p class="qc-modal-desc">"${esc(name.slice(0, 60))}" dipindah ke Sampah dan masih bisa dipulihkan dari AI Note.</p>
+        <p class="qc-modal-desc">"${esc(name.slice(0, 60))}" dipindah ke Sampah dan masih bisa dipulihkan dari ArcaNoe.</p>
         <div class="qc-modal-actions">
           <button type="button" class="btn btn-ghost btn-sm" id="qc-tr-cancel">Batal</button>
           <button type="button" class="btn btn-destructive btn-sm" id="qc-tr-ok">Buang ke Sampah</button>
@@ -1584,7 +1584,7 @@
   window.addEventListener('blur', closeTabMenu);
   window.addEventListener('resize', closeTabMenu);
 
-  // Menu ⋯ di status bar (instal aplikasi, ganti tema, buka AI Note lengkap).
+  // Menu ⋯ di status bar (instal aplikasi, ganti tema, buka ArcaNoe lengkap).
   function closeMoreMenu() {
     el.morePop.hidden = true;
     el.moreBtn.setAttribute('aria-expanded', 'false');
@@ -1890,7 +1890,7 @@
         showBanner('Akun guest hanya memiliki akses baca (read-only). Catatan tidak dapat disimpan.');
       }
     } catch {
-      showBanner('AI Note belum berjalan. Jalankan restart.bat — tulisan diamankan sementara di browser.', [
+      showBanner('ArcaNoe belum berjalan. Jalankan restart.bat — tulisan diamankan sementara di browser.', [
         { label: 'Coba lagi', primary: true, onClick: () => location.reload() },
       ]);
     }

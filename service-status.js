@@ -3,10 +3,10 @@
 const http = require('http');
 const { exec } = require('child_process');
 
-exec('sc query ainote.exe || sc query AINote', (err, stdout) => {
-  console.log('=== Status Windows Service AINote ===');
+exec('sc query arcanoe.exe || sc query ArcaNoe', (err, stdout) => {
+  console.log('=== Status Windows Service ArcaNoe ===');
   if (err || stdout.includes('FAILED 1060')) {
-    console.log('❌ Service "AINote" BELUM TERPASANG di sistem.');
+    console.log('❌ Service "ArcaNoe" BELUM TERPASANG di sistem.');
     console.log('Jalankan "install-service.bat" untuk memasangnya.');
     return;
   }

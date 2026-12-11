@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Ini folder aplikasi AI Note (kode server, tampilan, skrip, dan .bat). Repo git sendiri (origin NoteMd). Folder catatan ada di `../Document` (repo git terpisah); letaknya diatur `notesDir` di `settings.json`.
+Ini folder aplikasi ArcaNoe (dulu AI Note; kode server, tampilan, skrip, dan .bat). Repo git sendiri (origin NoteMd). Folder catatan ada di `../Document` (repo git terpisah); letaknya diatur `notesDir` di `settings.json`.
 
 - Aturan menulis dan mencari catatan ada di `../Document/ATURAN-AI.md`. Catatan tidak ditulis dari folder ini.
 - Jangan menelusuri atau membaca `node_modules` dan `daemon`.

@@ -12,8 +12,8 @@ if (!fs.existsSync(serverScript)) {
 }
 
 const svc = new Service({
-  name: 'AINote',
-  description: 'AI Note - Personal Markdown Wiki Service',
+  name: 'ArcaNoe',
+  description: 'ArcaNoe - Personal Markdown Wiki Service',
   script: serverScript,
   workingDirectory: __dirname,
   nodeOptions: ['--harmony'],
@@ -22,7 +22,7 @@ const svc = new Service({
 
 svc.on('install', () => {
   console.log('----------------------------------------------------');
-  console.log('✅ Service "AINote" berhasil diinstal ke Windows!');
+  console.log('✅ Service "ArcaNoe" berhasil diinstal ke Windows!');
   console.log('Sedang memulai service...');
   console.log('----------------------------------------------------');
   svc.start();
@@ -30,7 +30,7 @@ svc.on('install', () => {
 
 svc.on('alreadyinstalled', () => {
   console.log('----------------------------------------------------');
-  console.log('ℹ️  Service "AINote" sudah terinstal sebelumnya.');
+  console.log('ℹ️  Service "ArcaNoe" sudah terinstal sebelumnya.');
   console.log('Sedang memastikan service berjalan...');
   console.log('----------------------------------------------------');
   svc.start();
@@ -38,7 +38,7 @@ svc.on('alreadyinstalled', () => {
 
 svc.on('start', () => {
   console.log('----------------------------------------------------');
-  console.log('🚀 Service "AINote" sekarang AKTIF dan berjalan di background!');
+  console.log('🚀 Service "ArcaNoe" sekarang AKTIF dan berjalan di background!');
   console.log('Aplikasi akan otomatis berjalan setiap kali Windows menyala (startup).');
   console.log('');
   console.log('Buka browser di: http://localhost:3001');
@@ -49,6 +49,6 @@ svc.on('error', (err) => {
   console.error('❌ Terjadi kesalahan pada service:', err);
 });
 
-console.log('Sedang mendaftarkan AI Note sebagai Windows Service...');
+console.log('Sedang mendaftarkan ArcaNoe sebagai Windows Service...');
 svc.install();
 

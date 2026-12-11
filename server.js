@@ -12,7 +12,8 @@ const Pub = require('./publish-lib');
 const Bookmarks = require('./bookmarks-lib');
 const Rec = require('./recordings-lib');
 const Auth = require('./auth');
-const { ensureHttpToken, handleMcpHttp } = require('./mcp/mcp-http');
+const { ensureHttpToken, handleMcpHttp, regenerateHttpToken, tokenFromEnv, closeAllSessions, listClients: listMcpClients } = require('./mcp/mcp-http');
+const { loadMcpConfig, saveMcpConfigPatch } = require('./mcp/mcp-core');
 ensureHttpToken();
 const { parseFrontmatter, formatDate, parseDate, parseNote, parseTags, searchNotes, attachmentsOf } = require('./notes-lib');
 const hljs = require('highlight.js/lib/common');
@@ -1252,7 +1253,7 @@ function handleRestart(req, res) {
       try {
         if (process.platform === 'win32') {
           // Jendela konsol baru (berisi log), sama seperti saat dijalankan lewat start.bat.
-          exec(`start "AI Note" /D "${__dirname}" cmd /k ""${process.execPath}" "${__filename}" ${args.join(' ')}"`, { env, cwd: __dirname }, () => {});
+          exec(`start "ArcaNoe" /D "${__dirname}" cmd /k ""${process.execPath}" "${__filename}" ${args.join(' ')}"`, { env, cwd: __dirname }, () => {});
         } else {
           spawn(process.execPath, [__filename, ...args], { cwd: __dirname, env, detached: true, stdio: 'ignore' }).unref();
         }
@@ -2142,7 +2143,7 @@ function analyzeLinks(sources, index) {
           else for (const h of hits) addBacklink(h, src.path);
           continue;
         }
-        if (t.startsWith('#') || /^(https?|mailto|tel|ftp|data|ainote-open):/i.test(t) || t.startsWith('//')) continue;
+        if (t.startsWith('#') || /^(https?|mailto|tel|ftp|data|arcanoe-open|ainote-open):/i.test(t) || t.startsWith('//')) continue;
         if (/^file:/i.test(t)) {
           const p = decode(t.replace(/^file:\/*/i, '').split(/[?#]/)[0]).replace(/\\/g, '/');
           const segs = p.split('/').filter(Boolean);
@@ -3089,7 +3090,7 @@ function renderPublicStatusHtml(title, message) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(title)} · AI Note</title>
+  <title>${escapeHtml(title)} · ArcaNoe</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
@@ -3316,7 +3317,7 @@ function handlePublicShare(req, res, p, url) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(title)} · AI Note</title>
+  <title>${escapeHtml(title)} · ArcaNoe</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
@@ -3325,7 +3326,7 @@ function handlePublicShare(req, res, p, url) {
   <header class="pub-topbar">
     <div class="pub-topbar-inner">
       <div class="pub-brand">
-        <strong>AI Note</strong>
+        <strong>ArcaNoe</strong>
         <span class="badge badge-outline">Publik · Hanya Baca</span>
       </div>
       <div class="pub-actions">
@@ -3362,6 +3363,89 @@ function handlePublicShare(req, res, p, url) {
 
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS });
   return res.end(req.method === 'HEAD' ? undefined : pageHtml);
+}
+
+// ---------- Pengaturan MCP (menu admin) ----------
+// Hanya admin. Bila login ArcaNoe dimatikan, hanya bisa dibuka dari laptop ini (localhost) agar token tidak terlihat dari LAN.
+function isLoopbackReq(req) {
+  const ip = String((req.socket && req.socket.remoteAddress) || '');
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+function mcpAdminDenied(req, isGuest) {
+  if (isGuest) return 'Pengaturan MCP hanya untuk admin.';
+  if (!Auth.isEnabled() && !isLoopbackReq(req)) {
+    return 'Login ArcaNoe sedang mati, jadi Pengaturan MCP hanya bisa dibuka dari laptop server (localhost).';
+  }
+  return '';
+}
+
+function maskToken(t) {
+  const s = String(t || '');
+  return s.length > 10 ? `${s.slice(0, 4)}••••••••${s.slice(-4)}` : '••••••••';
+}
+
+function mcpStatusPayload(req) {
+  const cfg = loadMcpConfig();
+  const networkOpen = HOST !== '127.0.0.1' && HOST !== '::1';
+  const endpoints = [{ label: 'Laptop ini', iface: 'localhost', ip: '127.0.0.1', url: `http://localhost:${PORT}/mcp` }];
+  for (const o of listShareOrigins()) endpoints.push({ label: o.label, iface: o.iface, ip: o.ip, url: `${o.origin}/mcp` });
+  return {
+    ok: true,
+    enabled: cfg.httpEnabled !== false,
+    host: HOST,
+    port: PORT,
+    networkOpen,
+    endpoints,
+    tokenMasked: maskToken(ensureHttpToken()),
+    tokenFromEnv: tokenFromEnv(),
+    allowedIps: Array.isArray(cfg.httpAllowedIps) ? cfg.httpAllowedIps : [],
+    clients: listMcpClients(),
+    loginEnabled: Auth.isEnabled(),
+    defaultPassword: Auth.isEnabled() && Auth.usesDefaultPassword(),
+    viewerLocal: isLoopbackReq(req),
+    now: Date.now(),
+  };
+}
+
+function handleMcpAdmin(req, res, p, isGuest) {
+  const denied = mcpAdminDenied(req, isGuest);
+  if (denied) return sendJson(res, 403, { error: denied });
+  if (p === '/api/mcp/status') {
+    if (req.method !== 'GET') return sendText(res, 405, 'Method Not Allowed');
+    return sendJson(res, 200, mcpStatusPayload(req));
+  }
+  if (req.method !== 'POST') return sendText(res, 405, 'Method Not Allowed');
+  if (!guardMutation(req, res)) return;
+  if (p === '/api/mcp/toggle') {
+    return readJsonBody(req, res, (body) => {
+      if (typeof body.enabled !== 'boolean') return sendJson(res, 400, { error: 'Nilai "enabled" harus true/false' });
+      try {
+        saveMcpConfigPatch({ httpEnabled: body.enabled });
+      } catch (err) {
+        return sendJson(res, 500, { error: 'Gagal menyimpan mcp-config.json: ' + err.message });
+      }
+      if (!body.enabled) closeAllSessions();
+      console.log(`[arcanoe-mcp] MCP jaringan ${body.enabled ? 'DINYALAKAN' : 'DIMATIKAN'} dari menu Pengaturan MCP.`);
+      return sendJson(res, 200, mcpStatusPayload(req));
+    });
+  }
+  if (p === '/api/mcp/token') {
+    return readJsonBody(req, res, (body) => {
+      if (body.action === 'reveal') return sendJson(res, 200, { ok: true, token: ensureHttpToken() });
+      if (body.action === 'regenerate') {
+        try {
+          const token = regenerateHttpToken();
+          console.log('[arcanoe-mcp] Token MCP diganti dari menu Pengaturan MCP; semua sesi lama diputus.');
+          return sendJson(res, 200, { ok: true, token, status: mcpStatusPayload(req) });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+      return sendJson(res, 400, { error: 'Aksi tidak dikenal' });
+    });
+  }
+  return sendJson(res, 404, { error: 'Tidak ditemukan' });
 }
 
 const GUEST_BLOCKED_POST = new Set([
@@ -3452,6 +3536,8 @@ const server = http.createServer((req, res) => {
       });
     }
     if (req.method === 'POST' && p === '/api/logout') return sendJson(res, 200, { ok: true }); // login dimatikan
+
+    if (p.startsWith('/api/mcp/')) return handleMcpAdmin(req, res, p, isGuest);
 
     if (isGuest && (req.method === 'PUT' || (req.method === 'POST' && GUEST_BLOCKED_POST.has(p)))) {
       return sendJson(res, 403, { error: 'Akun guest hanya memiliki akses baca (read-only).' });
@@ -3952,7 +4038,7 @@ server.listen(PORT, HOST, () => {
   }
   baselineHistory();
   const url = `http://localhost:${PORT}`;
-  console.log(`AI Note berjalan di ${url}`);
+  console.log(`ArcaNoe berjalan di ${url}`);
   console.log(`Folder catatan: ${ROOT}`);
   console.log(`Folder rekaman: ${RECORDINGS_DIR}`);
   if (HOST !== '127.0.0.1' && HOST !== '::1') {

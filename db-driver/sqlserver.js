@@ -33,7 +33,7 @@ async function connect(cfg) {
     encrypt: !!cfg.enkripsi,
     trustServerCertificate: cfg.percayaSertifikat !== false,
     readOnlyIntent: true,
-    appName: 'AI Note db.js',
+    appName: 'ArcaNoe db.js',
   };
   if (cfg.tlsMin) options.cryptoCredentialsDetails = { minVersion: cfg.tlsMin }; // server lama: TLSv1 / TLSv1.1
   const conf = {

@@ -1,8 +1,8 @@
 {
-  "name": "ai-note",
+  "name": "arcanoe",
   "version": "1.0.0",
   "private": true,
-  "description": "Wiki lokal untuk catatan Markdown (AI Note)",
+  "description": "Wiki lokal untuk catatan Markdown (ArcaNoe)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

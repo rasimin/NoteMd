@@ -808,7 +808,7 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.MediaRecorder === 'undefined') {
       window.AppDialog?.alert({
         title: 'Browser tidak mendukung perekaman',
-        message: 'Pastikan AI Note dibuka lewat http://localhost (atau HTTPS) di browser modern agar akses mikrofon & perekam audio diizinkan.',
+        message: 'Pastikan ArcaNoe dibuka lewat http://localhost (atau HTTPS) di browser modern agar akses mikrofon & perekam audio diizinkan.',
         type: 'warning',
       });
       return;
@@ -1786,7 +1786,7 @@
       window.setActiveViewCleanup(destroyAllPagePlayers);
     }
 
-    document.title = 'Rekaman Meeting · AI Note';
+    document.title = 'Rekaman Meeting · ArcaNoe';
     contentEl.innerHTML = '<div class="rec-page"><div class="muted">Memuat daftar rekaman…</div></div>';
 
     let data;

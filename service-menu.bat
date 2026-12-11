@@ -1,5 +1,5 @@
 @echo off
-title AI Note - Windows Service Manager
+title ArcaNoe - Windows Service Manager
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
@@ -13,14 +13,14 @@ if %errorLevel% neq 0 (
 :MENU
 cls
 echo ========================================================
-echo        AI NOTE - WINDOWS SERVICE MANAGER
+echo        ARCANOE - WINDOWS SERVICE MANAGER
 echo ========================================================
 echo.
 echo  [1] Cek Status Service
 echo  [2] Jalankan Service (Start)
 echo  [3] Hentikan Service (Stop)
 echo  [4] Restart Service
-echo  [5] Buka AI Note di Browser (http://localhost:3001)
+echo  [5] Buka ArcaNoe di Browser (http://localhost:3001)
 echo  [6] Pasang Service Baru (Install)
 echo  [7] Copot Service (Uninstall)
 echo  [8] Keluar
@@ -44,7 +44,7 @@ goto MENU
 :STATUS
 cls
 echo ========================================================
-echo   STATUS SERVICE AI NOTE
+echo   STATUS SERVICE ARCANOE
 echo ========================================================
 node "service-status.js"
 echo.
@@ -54,9 +54,9 @@ goto MENU
 :START
 cls
 echo ========================================================
-echo   MENJALANKAN SERVICE AI NOTE
+echo   MENJALANKAN SERVICE ARCANOE
 echo ========================================================
-net start AINote
+net start ArcaNoe
 echo.
 pause
 goto MENU
@@ -64,9 +64,9 @@ goto MENU
 :STOP
 cls
 echo ========================================================
-echo   MENGHENTIKAN SERVICE AI NOTE
+echo   MENGHENTIKAN SERVICE ARCANOE
 echo ========================================================
-net stop AINote
+net stop ArcaNoe
 echo.
 pause
 goto MENU
@@ -74,13 +74,13 @@ goto MENU
 :RESTART
 cls
 echo ========================================================
-echo   RESTART SERVICE AI NOTE
+echo   RESTART SERVICE ARCANOE
 echo ========================================================
 echo Menghentikan service...
-net stop AINote >nul 2>&1
+net stop ArcaNoe >nul 2>&1
 timeout /t 2 >nul
 echo Memulai kembali service...
-net start AINote
+net start ArcaNoe
 echo.
 pause
 goto MENU
@@ -92,7 +92,7 @@ goto MENU
 :INSTALL
 cls
 echo ========================================================
-echo   INSTALL SERVICE AI NOTE
+echo   INSTALL SERVICE ARCANOE
 echo ========================================================
 node "service-install.js"
 echo.
@@ -102,11 +102,11 @@ goto MENU
 :UNINSTALL
 cls
 echo ========================================================
-echo   UNINSTALL SERVICE AI NOTE
+echo   UNINSTALL SERVICE ARCANOE
 echo ========================================================
-net stop AINote >nul 2>&1
+net stop ArcaNoe >nul 2>&1
 node "service-uninstall.js"
-sc delete AINote >nul 2>&1
+sc delete ArcaNoe >nul 2>&1
 echo.
 pause
 goto MENU

@@ -1,5 +1,5 @@
 @echo off
-title Install AI Note as Windows Service
+title Install ArcaNoe as Windows Service
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
@@ -7,7 +7,7 @@ cd /d "%~dp0"
 net session >nul 2>&1
 if %errorLevel% neq 0 (
     echo ========================================================
-    echo   AI NOTE - INSTALL WINDOWS SERVICE
+    echo   ARCANOE - INSTALL WINDOWS SERVICE
     echo ========================================================
     echo [INFO] Memerlukan hak akses Administrator untuk menginstal Service.
     echo Membuka dialog UAC Windows...
@@ -16,7 +16,7 @@ if %errorLevel% neq 0 (
 )
 
 echo ========================================================
-echo   AI NOTE - INSTALL WINDOWS SERVICE
+echo   ARCANOE - INSTALL WINDOWS SERVICE
 echo ========================================================
 echo.
 
@@ -39,7 +39,7 @@ if not exist "node_modules\node-windows" (
 )
 
 :: Jalankan script instalasi service
-echo [INFO] Memasang service "AINote"...
+echo [INFO] Memasang service "ArcaNoe"...
 node "service-install.js"
 
 echo [INFO] Membuat shortcut Start Menu "Note Cepat"...
@@ -49,7 +49,7 @@ echo.
 echo ========================================================
 echo   SELESAI!
 echo ========================================================
-echo AI Note sekarang telah berjalan sebagai Windows Service.
+echo ArcaNoe sekarang telah berjalan sebagai Windows Service.
 echo Layanan ini akan OTOMATIS BERJALAN setiap kali komputer dinyalakan.
 echo.
 echo Akses aplikasi melalui browser:

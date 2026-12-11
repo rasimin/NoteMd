@@ -1,5 +1,5 @@
-' Peluncur tanpa jendela konsol untuk open-helper.js (protokol ainote-open://).
-' Argumen: <path node.exe> <url ainote-open://...>. Didaftarkan oleh register-protocol.bat.
+' Peluncur tanpa jendela konsol untuk open-helper.js (protokol arcanoe-open://).
+' Argumen: <path node.exe> <url arcanoe-open://...>. Didaftarkan oleh register-protocol.bat.
 If WScript.Arguments.Count < 2 Then WScript.Quit
 Dim fso, helper, url
 Set fso = CreateObject("Scripting.FileSystemObject")

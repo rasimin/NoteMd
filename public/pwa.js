@@ -40,6 +40,6 @@
 
   window.addEventListener('appinstalled', () => {
     if (elPwaBtn) elPwaBtn.hidden = true;
-    console.log('[PWA] AI Note berhasil diinstal sebagai aplikasi!');
+    console.log('[PWA] ArcaNoe berhasil diinstal sebagai aplikasi!');
   });
 })();

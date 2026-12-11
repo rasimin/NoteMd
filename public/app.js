@@ -66,6 +66,7 @@
     zoomIn: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     zoomOut: '<path d="M5 12h14"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
   };
   const icon = (name, cls = '') =>
     `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -974,6 +975,10 @@
       await renderPublishedPage();
       return;
     }
+    if (currentPath === '_mcp') {
+      await renderMcpPage();
+      return;
+    }
     if (currentPath === '_bookmarks') {
       await renderBookmarksPage();
       return;
@@ -994,7 +999,7 @@
     const node = nodeIndex.get(currentPath);
     if (!node) {
       el.content.innerHTML = `<div class="empty"><p><strong>Tidak ditemukan</strong></p><p>${esc(currentPath)}</p><a class="btn btn-outline" href="#/">Kembali ke beranda</a></div>`;
-      document.title = 'AI Note';
+      document.title = 'ArcaNoe';
       return;
     }
     if (node.type === 'dir') {
@@ -1089,13 +1094,13 @@
 
   function renderBreadcrumb() {
     if (currentPath === DRAFT_PATH) {
-      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Live Preview Markdown</span>`;
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Live Preview Markdown</span>`;
       return;
     }
     if (currentPath.startsWith(VIEW_PREFIX)) {
       const rel = currentPath.slice(VIEW_PREFIX.length);
       const owner = rel.split('/_lampiran/')[0].split('/').filter(Boolean);
-      const crumbs = [`<a href="#/">AI Note</a>`];
+      const crumbs = [`<a href="#/">ArcaNoe</a>`];
       owner.forEach((part, i) => {
         crumbs.push(`<span class="sep">${icon('chevron')}</span><a href="${hashFor(owner.slice(0, i + 1).join('/'))}">${esc(part)}</a>`);
       });
@@ -1104,31 +1109,35 @@
       return;
     }
     if (currentPath === '_recordings' || currentPath.startsWith('_recordings/')) {
-      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Rekaman Meeting</span>`;
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Rekaman Meeting</span>`;
       return;
     }
     if (currentPath === '_trash' || currentPath.startsWith('_trash/')) {
-      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Sampah</span>`;
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Sampah</span>`;
       return;
     }
     if (currentPath === '_dashboard') {
-      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Dashboard</span>`;
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Dashboard</span>`;
       return;
     }
     if (currentPath === '_published') {
-      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Halaman Publik</span>`;
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Halaman Publik</span>`;
+      return;
+    }
+    if (currentPath === '_mcp') {
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Pengaturan MCP</span>`;
       return;
     }
     if (currentPath === '_bookmarks') {
-      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Bookmark</span>`;
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Bookmark</span>`;
       return;
     }
     if (currentPath === '_recent') {
-      el.breadcrumb.innerHTML = `<a href="#/">AI Note</a><span class="sep">${icon('chevron')}</span><span class="current">Recent Updated</span>`;
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Recent Updated</span>`;
       return;
     }
     const parts = currentPath ? currentPath.split('/') : [];
-    const crumbs = [`<a href="#/" data-drop="">AI Note</a>`];
+    const crumbs = [`<a href="#/" data-drop="">ArcaNoe</a>`];
     parts.forEach((part, i) => {
       const p = parts.slice(0, i + 1).join('/');
       const last = i === parts.length - 1;
@@ -2087,7 +2096,7 @@
     const ext = (name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
     const src = '/files/' + rel.split('/').map(encodeURIComponent).join('/');
     const where = rel.split('/_lampiran/')[0];
-    document.title = name + ' · AI Note';
+    document.title = name + ' · ArcaNoe';
     const isPdf = ext === '.pdf';
     const isWord = WORD_EXT.test(ext);
     const isPaper = isPdf || isWord;
@@ -2283,7 +2292,7 @@
     const dirs = node.children.filter((c) => c.type === 'dir');
     const files = node.children.filter((c) => c.type === 'file');
     const n = countFiles(node);
-    document.title = (isRoot ? 'AI Note' : node.name + ' · AI Note');
+    document.title = (isRoot ? 'ArcaNoe' : node.name + ' · ArcaNoe');
 
     const headText = `<h1 class="page-title">${isRoot ? 'Semua catatan' : esc(node.name)}</h1><p class="page-desc">${n} catatan${isRoot ? ' di folder ini.' : ' di dalam folder ini.'} Tekan <kbd>Ctrl K</kbd> untuk mencari di seluruh isi catatan.</p>`;
     let html = '';
@@ -2357,7 +2366,7 @@
     }
     if (currentPath !== node.path) return; // pindah halaman saat memuat
 
-    document.title = data.title + ' · AI Note';
+    document.title = data.title + ' · ArcaNoe';
     const ro = isReadOnly();
     const bmActive = isBookmarked(node.path);
     const bmBtnHtml = ro
@@ -4018,7 +4027,7 @@
           }
         }
       } else if (/^file:/i.test(href)) {
-        // Tautan absolut ke file di disk (file:///d:/.../AI Note/x/y.md): cocokkan ke catatan yang ada.
+        // Tautan absolut ke file di disk (file:///d:/.../ArcaNoe/x/y.md): cocokkan ke catatan yang ada.
         const target = notePathFromFile(href);
         if (target) a.setAttribute('href', hashFor(target));
         else a.dataset.missingHref = href;
@@ -4036,7 +4045,7 @@
     });
   }
 
-  // file:///D:/Rasimin/AI%20Note/smbci/akses/x.md -> smbci/akses/x.md (bagian ujung path yang cocok dengan catatan).
+  // file:///D:/Rasimin/ArcaNoe/smbci/akses/x.md -> smbci/akses/x.md (bagian ujung path yang cocok dengan catatan).
   function notePathFromFile(href) {
     let p;
     try {
@@ -4623,7 +4632,7 @@
       location.hash = '#/';
       return;
     }
-    document.title = 'Live Preview Markdown · AI Note';
+    document.title = 'Live Preview Markdown · ArcaNoe';
     let meta = {};
     try {
       meta = JSON.parse(store.get('draftMeta', '{}')) || {};
@@ -5029,7 +5038,7 @@
           const segs = p ? p.split('/') : [];
           for (let i = 1; i < segs.length; i++) open.add(segs.slice(0, i).join('/'));
         };
-        const rootLabel = 'AI Note (utama)';
+        const rootLabel = 'ArcaNoe (utama)';
         const setLabel = () => {
           $('.fp-label', fp).textContent = input.value ? input.value : rootLabel;
         };
@@ -5156,7 +5165,7 @@
   }
 
   function folderOptions(selected) {
-    const out = [`<option value=""${selected === '' ? ' selected' : ''}>AI Note (utama)</option>`];
+    const out = [`<option value=""${selected === '' ? ' selected' : ''}>ArcaNoe (utama)</option>`];
     const walk = (node, depth) => {
       node.children
         .filter((c) => c.type === 'dir')
@@ -5556,7 +5565,7 @@
     const label = isDir ? node.name : node.title || node.name;
     const ok = await modal({
       title: isDir ? 'Hapus folder?' : 'Hapus catatan?',
-      description: `"${label}"${isDir ? ` beserta ${countFiles(node)} catatan di dalamnya` : ''} akan dipindahkan ke folder _trash di dalam AI Note. Aplikasi tidak menampilkannya lagi, tapi Anda masih bisa memulihkannya dari sana.`,
+      description: `"${label}"${isDir ? ` beserta ${countFiles(node)} catatan di dalamnya` : ''} akan dipindahkan ke folder _trash di dalam ArcaNoe. Aplikasi tidak menampilkannya lagi, tapi Anda masih bisa memulihkannya dari sana.`,
       confirmLabel: 'Hapus',
       destructive: true,
     });
@@ -5899,11 +5908,11 @@
     const viewing = currentPath === from || currentPath.startsWith(from + '/');
     await loadTree();
     if (isUndo) {
-      toast('Pemindahan dibatalkan, kembali ke ' + (toFolder || 'AI Note (utama)'));
+      toast('Pemindahan dibatalkan, kembali ke ' + (toFolder || 'ArcaNoe (utama)'));
     } else {
       const oldName = from.split('/').pop();
       const renamed = r.path.split('/').pop() !== oldName;
-      toast('Dipindahkan ke ' + (toFolder || 'AI Note (utama)'), {
+      toast('Dipindahkan ke ' + (toFolder || 'ArcaNoe (utama)'), {
         action: {
           label: 'Undo',
           icon: 'undo',
@@ -5971,6 +5980,10 @@
   $('#menu-published').innerHTML = icon('link') + '<span>Halaman Publik</span><small>daftar link</small>';
   $('#menu-published').addEventListener('click', () => {
     location.hash = '#/_published';
+  });
+  $('#menu-mcp').innerHTML = icon('plug') + '<span>Pengaturan MCP</span><small>token & IP</small>';
+  $('#menu-mcp').addEventListener('click', () => {
+    location.hash = '#/_mcp';
   });
   const quickNoteBtnEl = $('#quick-note-btn');
   if (quickNoteBtnEl) {
@@ -6153,7 +6166,7 @@
   function applyAuthUi() {
     const ro = isReadOnly();
     document.body.classList.toggle('is-readonly', ro);
-    ['#new-note-btn', '#new-folder-btn', '#import-btn', '#footer-create-sep', '#footer-sys-sep', '#trash-btn', '#restart-btn', '#menu-live', '#record-btn', '#quick-note-btn'].forEach((sel) => {
+    ['#new-note-btn', '#new-folder-btn', '#import-btn', '#footer-create-sep', '#footer-sys-sep', '#trash-btn', '#restart-btn', '#menu-mcp', '#menu-live', '#record-btn', '#quick-note-btn'].forEach((sel) => {
       const node = $(sel);
       if (node) node.hidden = ro;
     });
@@ -6218,7 +6231,7 @@
   });
 
   async function renderPublishedPage() {
-    document.title = 'Halaman Publik · AI Note';
+    document.title = 'Halaman Publik · ArcaNoe';
     el.content.innerHTML = '<div class="empty">Memuat daftar halaman publik…</div>';
     let items = [];
     try {
@@ -6302,6 +6315,266 @@
     renderList(true);
   }
 
+
+  // ---------- Pengaturan MCP (admin) ----------
+  // On/off MCP jaringan, alamat /mcp per jaringan (Wi-Fi/VPN), token, contoh konfigurasi, dan IP yang mengakses.
+  let mcpRefreshTimer = null;
+  function mcpAgo(t, now) {
+    const s = Math.max(0, Math.round(((now || Date.now()) - t) / 1000));
+    if (s < 60) return `${s} detik lalu`;
+    if (s < 3600) return `${Math.floor(s / 60)} menit lalu`;
+    if (s < 86400) return `${Math.floor(s / 3600)} jam lalu`;
+    return fmt(t);
+  }
+  const MCP_STATUS_LABEL = {
+    ok: ['Berhasil', 'badge-secondary'],
+    'token-salah': ['Token salah', 'badge-destructive'],
+    'ip-ditolak': ['IP ditolak', 'badge-destructive'],
+    nonaktif: ['Saat MCP mati', 'badge-outline'],
+  };
+
+  async function renderMcpPage() {
+    document.title = 'Pengaturan MCP · ArcaNoe';
+    if (mcpRefreshTimer) clearInterval(mcpRefreshTimer);
+    mcpRefreshTimer = null;
+    el.content.innerHTML = '<div class="empty">Memuat pengaturan MCP…</div>';
+    let st;
+    try {
+      st = await fetchJson('/api/mcp/status');
+    } catch (err) {
+      el.content.innerHTML = `<div class="empty"><p><strong>Pengaturan MCP tidak bisa dibuka.</strong></p><p>${esc(err.message)}</p></div>`;
+      return;
+    }
+    let token = null; // token penuh hanya diisi setelah klik Tampilkan / Buat token baru
+    const lanEndpoints = () => st.endpoints.filter((e) => e.iface !== 'localhost');
+    let chosenUrl = (lanEndpoints()[0] || st.endpoints[0] || {}).url || '';
+
+    // Token sengaja tidak diisi otomatis: tetap <TOKEN_MCP_ANDA> agar panduan aman dibagikan; token dikirim terpisah.
+    const TOKEN_PH = '<TOKEN_MCP_ANDA>';
+    const withHeader = (url) => `${url} --header "Authorization: Bearer ${TOKEN_PH}"`;
+    const guidesFor = (url) => [
+      {
+        title: 'Claude Code — perintah (paling mudah)',
+        desc: 'Jalankan di PowerShell laptop client. Tambahkan <code>--scope user</code> setelah <code>add</code> agar berlaku di semua folder project.',
+        code: `claude mcp add --transport http arcanoe ${withHeader(url)}`,
+      },
+      {
+        title: 'Claude Code — file ~/.claude.json',
+        desc: 'Alternatif tanpa perintah: tambahkan ke bagian <code>mcpServers</code> di <code>%USERPROFILE%\\.claude.json</code>.',
+        code: JSON.stringify({ mcpServers: { 'arcanoe': { type: 'http', url, headers: { Authorization: `Bearer ${TOKEN_PH}` } } } }, null, 2),
+      },
+      {
+        title: 'Codex (CLI / extension) — langkah 1: simpan token',
+        desc: 'Jalankan sekali di PowerShell laptop client, lalu tutup dan buka lagi terminal / VS Code.',
+        code: `setx ARCANOE_MCP_TOKEN "${TOKEN_PH}"`,
+      },
+      {
+        title: 'Codex — langkah 2: config.toml',
+        desc: 'Tambahkan ke <code>%USERPROFILE%\\.codex\\config.toml</code>. Token dibaca dari environment variable di langkah 1.',
+        code: `[mcp_servers.arcanoe]\nurl = "${url}"\nbearer_token_env_var = "ARCANOE_MCP_TOKEN"`,
+      },
+      {
+        title: 'Antigravity — mcp_config.json',
+        desc: 'Tambahkan ke <code>%USERPROFILE%\\.gemini\\antigravity\\mcp_config.json</code> (atau lewat menu MCP Servers).',
+        code: JSON.stringify({ mcpServers: { 'arcanoe': { serverUrl: url, headers: { Authorization: `Bearer ${TOKEN_PH}` } } } }, null, 2),
+      },
+    ];
+    const guidesHtml = (url) =>
+      guidesFor(url)
+        .map(
+          (g, i) => `<div class="mcp-guide">
+            <div class="mcp-sec-head"><strong class="mcp-guide-title">${esc(g.title)}</strong><button type="button" class="btn btn-outline btn-sm" data-guide="${i}">Salin</button></div>
+            <p class="muted mcp-small">${g.desc}</p>
+            <pre class="mcp-snippet">${esc(g.code)}</pre>
+          </div>`,
+        )
+        .join('');
+
+    const warningsHtml = () => {
+      const w = [];
+      if (!st.networkOpen) {
+        w.push(`<strong>Laptop lain belum bisa mengakses MCP.</strong> ArcaNoe hanya mendengarkan di ${esc(st.host)}. Ubah <code>"host": "0.0.0.0"</code> di <code>settings.json</code>, lalu mulai ulang aplikasi.`);
+      }
+      if (!st.loginEnabled) {
+        w.push('<strong>Login ArcaNoe mati.</strong> Halaman ini hanya bisa dibuka dari laptop ini. Nyalakan login di <code>auth.json</code> bila ArcaNoe dibuka ke jaringan.');
+      }
+      if (st.defaultPassword) {
+        w.push('<strong>Password bawaan admin masih dipakai.</strong> Siapa pun di jaringan bisa login dan melihat token MCP. Ganti password di <code>auth.json</code>.');
+      }
+      if (st.enabled && st.networkOpen) {
+        w.push('Koneksi MCP memakai <code>http</code> biasa (tidak terenkripsi). Lebih aman dipakai lewat VPN kantor daripada Wi-Fi umum. Jika token dicurigai bocor, klik <em>Buat token baru</em>.');
+      }
+      return w.length ? `<div class="mcp-notes">${w.map((x) => `<p class="mcp-note">${x}</p>`).join('')}</div>` : '';
+    };
+
+    const clientsHtml = () => {
+      if (!st.clients.length) return '<p class="muted mcp-small">Belum ada akses ke /mcp sejak aplikasi terakhir dimulai.</p>';
+      return `<div class="mcp-table-wrap"><table class="mcp-table">
+        <thead><tr><th>IP</th><th>Hasil terakhir</th><th>Terakhir akses</th><th>Pertama terlihat</th><th>Permintaan</th><th>Sesi aktif</th></tr></thead>
+        <tbody>${st.clients
+          .map((c) => {
+            const [lbl, cls] = MCP_STATUS_LABEL[c.lastStatus] || [c.lastStatus, 'badge-outline'];
+            return `<tr><td class="mcp-mono">${esc(c.ip)}</td><td><span class="badge ${cls}">${esc(lbl)}</span></td><td>${esc(mcpAgo(c.lastSeen, st.now))}</td><td>${esc(fmt(c.firstSeen))}</td><td>${c.requests}</td><td>${c.activeSessions || '-'}</td></tr>`;
+          })
+          .join('')}</tbody></table></div>
+        <p class="muted mcp-small">Daftar ini hanya disimpan di memori dan kosong lagi setelah aplikasi dimulai ulang. Diperbarui otomatis setiap 10 detik.</p>`;
+    };
+
+    const render = () => {
+      const endpointRows = st.endpoints
+        .map((e) => {
+          const tag = `<span class="badge badge-outline link-net-tag" title="${esc(e.iface)} (${esc(e.ip)})">${esc(e.label || e.iface)}</span>`;
+          return `<div class="link-pop-row">${tag}<input type="text" class="link-pop-input" readonly value="${esc(e.url)}"><button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(e.url)}" data-copy-msg="Alamat MCP disalin">Salin URL</button><button type="button" class="btn btn-outline btn-sm" data-copy-url="${esc(withHeader(e.url))}" data-copy-msg="Alamat + header disalin (ganti ${esc(TOKEN_PH)} dengan token)" title="${esc(withHeader(e.url))}">Salin + header</button></div>`;
+        })
+        .join('');
+      const opts = st.endpoints.map((e) => `<option value="${esc(e.url)}"${e.url === chosenUrl ? ' selected' : ''}>${esc(e.label || e.iface)} · ${esc(e.url)}</option>`).join('');
+
+      el.content.innerHTML = `
+        <div class="page-head">
+          <div class="page-head-text">
+            <h1 class="page-title">Pengaturan MCP</h1>
+            <p class="page-desc">Akses MCP ArcaNoe dari laptop lain lewat jaringan (Wi-Fi/VPN). MCP lokal di laptop ini (mcp.js) tidak terpengaruh.</p>
+          </div>
+        </div>
+        ${warningsHtml()}
+        <section class="mcp-sec">
+          <div class="mcp-sec-head">
+            <div>
+              <h2 class="mcp-sec-title">Status MCP jaringan</h2>
+              <p class="muted mcp-small">${st.enabled ? 'Menyala: laptop lain dengan token yang benar bisa memakai MCP.' : 'Mati: semua akses ke /mcp ditolak, termasuk sesi yang sedang tersambung.'}</p>
+            </div>
+            <div class="mcp-row">
+              <span class="badge ${st.enabled ? 'badge-default' : 'badge-outline'}">${st.enabled ? 'ON' : 'OFF'}</span>
+              <button type="button" class="btn ${st.enabled ? 'btn-outline' : 'btn-primary'} btn-sm" id="mcp-toggle">${st.enabled ? 'Matikan' : 'Nyalakan'}</button>
+            </div>
+          </div>
+        </section>
+        <section class="mcp-sec">
+          <h2 class="mcp-sec-title">Alamat MCP</h2>
+          <p class="muted mcp-small">Pilih alamat sesuai jaringan yang sama dengan laptop client: rekan lewat VPN pakai IP VPN, rekan di Wi-Fi kantor pakai IP Wi-Fi. IP bisa berubah saat tersambung ulang.</p>
+          <div class="mcp-list">${endpointRows}</div>
+          <p class="muted mcp-small"><em>Salin + header</em> menyalin <code>${esc(withHeader('http://IP:PORT/mcp'))}</code> dengan IP sudah terisi; tinggal ganti <code>${esc(TOKEN_PH)}</code> dengan token.</p>
+        </section>
+        <section class="mcp-sec">
+          <h2 class="mcp-sec-title">Token</h2>
+          ${st.tokenFromEnv ? '<p class="muted mcp-small">Token diatur lewat environment variable <code>ARCANOE_MCP_TOKEN</code>, jadi tidak bisa diganti dari sini.</p>' : ''}
+          <div class="link-pop-row">
+            <input type="text" class="link-pop-input" id="mcp-token" readonly value="${esc(token || st.tokenMasked)}">
+            <button type="button" class="btn btn-outline btn-sm" id="mcp-token-show">${token ? 'Sembunyikan' : 'Tampilkan'}</button>
+            <button type="button" class="btn btn-outline btn-sm" id="mcp-token-copy">Salin</button>
+            ${st.tokenFromEnv ? '' : '<button type="button" class="btn btn-ghost btn-sm btn-danger-text" id="mcp-token-new">Buat token baru</button>'}
+          </div>
+          <p class="muted mcp-small">Jangan bagikan token di grup umum. Membuat token baru akan memutus semua client; mereka perlu memasang token baru.</p>
+        </section>
+        <section class="mcp-sec">
+          <h2 class="mcp-sec-title">Panduan pasang di laptop client</h2>
+          <p class="muted mcp-small">Alamat dan header sudah terisi. Yang perlu diisi manual hanya <code>${esc(TOKEN_PH)}</code> dengan token di atas (kirim token lewat chat pribadi, bukan grup).</p>
+          <div class="mcp-row mcp-row-wrap">
+            <label class="muted mcp-small" for="mcp-endpoint">Alamat</label>
+            <select id="mcp-endpoint" class="mcp-select">${opts}</select>
+          </div>
+          <div class="mcp-guides" id="mcp-guides">${guidesHtml(chosenUrl)}</div>
+        </section>
+        <section class="mcp-sec">
+          <div class="mcp-sec-head">
+            <h2 class="mcp-sec-title">IP yang mengakses MCP</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="mcp-refresh">${icon('reset')}<span>Muat ulang</span></button>
+          </div>
+          <div id="mcp-clients">${clientsHtml()}</div>
+        </section>`;
+
+      bindShareRows(el.content);
+      $('#mcp-toggle').addEventListener('click', async () => {
+        const turnOn = !st.enabled;
+        if (!turnOn) {
+          const ok = await modal({
+            title: 'Matikan MCP jaringan?',
+            description: 'Semua laptop lain langsung tidak bisa memakai MCP, termasuk yang sedang tersambung. Bisa dinyalakan lagi kapan saja.',
+            confirmLabel: 'Matikan',
+            destructive: true,
+          });
+          if (!ok) return;
+        }
+        const r = await api('/api/mcp/toggle', { enabled: turnOn });
+        if (!r) return;
+        st = r;
+        toast(turnOn ? 'MCP jaringan dinyalakan' : 'MCP jaringan dimatikan');
+        render();
+      });
+      $('#mcp-token-show').addEventListener('click', async () => {
+        if (token) {
+          token = null;
+          render();
+          return;
+        }
+        const r = await api('/api/mcp/token', { action: 'reveal' });
+        if (!r) return;
+        token = r.token;
+        render();
+      });
+      $('#mcp-token-copy').addEventListener('click', async () => {
+        let t = token;
+        if (!t) {
+          const r = await api('/api/mcp/token', { action: 'reveal' });
+          if (!r) return;
+          t = r.token;
+        }
+        toast((await copyTextSafe(t)) ? 'Token disalin' : 'Gagal menyalin token');
+      });
+      const newBtn = $('#mcp-token-new');
+      if (newBtn) {
+        newBtn.addEventListener('click', async () => {
+          const ok = await modal({
+            title: 'Buat token baru?',
+            description: 'Token lama langsung tidak berlaku dan semua client MCP yang tersambung akan terputus. Setiap client perlu memasang token baru.',
+            confirmLabel: 'Buat token baru',
+            destructive: true,
+          });
+          if (!ok) return;
+          const r = await api('/api/mcp/token', { action: 'regenerate' });
+          if (!r) return;
+          token = r.token;
+          st = r.status;
+          toast('Token baru dibuat');
+          render();
+        });
+      }
+      $('#mcp-endpoint').addEventListener('change', (e) => {
+        chosenUrl = e.target.value;
+        $('#mcp-guides').innerHTML = guidesHtml(chosenUrl);
+      });
+      $('#mcp-guides').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-guide]');
+        if (!b) return;
+        const g = guidesFor(chosenUrl)[Number(b.dataset.guide)];
+        if (!g) return;
+        toast((await copyTextSafe(g.code)) ? `Disalin. Ganti ${TOKEN_PH} dengan token.` : 'Gagal menyalin');
+      });
+      $('#mcp-refresh').addEventListener('click', () => refreshClients(true));
+    };
+
+    async function refreshClients(manual) {
+      if (currentPath !== '_mcp') {
+        if (mcpRefreshTimer) clearInterval(mcpRefreshTimer);
+        mcpRefreshTimer = null;
+        return;
+      }
+      try {
+        const fresh = await fetchJson('/api/mcp/status');
+        st.clients = fresh.clients;
+        st.now = fresh.now;
+        const box = $('#mcp-clients');
+        if (box) box.innerHTML = clientsHtml();
+        if (manual) toast('Daftar IP diperbarui');
+      } catch (err) {
+        if (manual) toast('Gagal memuat: ' + err.message);
+      }
+    }
+
+    render();
+    mcpRefreshTimer = setInterval(() => refreshClients(false), 10000);
+  }
+
   // ---------- Bookmark (favorit) ----------
   function syncBookmarkUi() {
     const treeRecentBtn = $('#tree-recent-btn');
@@ -6366,7 +6639,7 @@
   syncBookmarkUi();
 
   async function renderBookmarksPage() {
-    document.title = 'Bookmark · AI Note';
+    document.title = 'Bookmark · ArcaNoe';
     el.content.innerHTML = '<div class="empty">Memuat daftar bookmark…</div>';
     let items = [];
     try {
@@ -6440,7 +6713,7 @@
   }
 
   async function renderRecentPage() {
-    document.title = 'Recent Updated · AI Note';
+    document.title = 'Recent Updated · ArcaNoe';
     el.content.innerHTML = `
       <div class="page-head">
         <div class="page-head-text">
@@ -6549,11 +6822,11 @@
 
   async function renderTrash() {
     if (isReadOnly()) {
-      document.title = 'Mode Baca · AI Note';
+      document.title = 'Mode Baca · ArcaNoe';
       el.content.innerHTML = '<div class="empty"><p><strong>Mode baca saja (guest)</strong></p><p>Akun guest tidak dapat membuka atau mengelola Sampah.</p></div>';
       return;
     }
-    document.title = 'Sampah · AI Note';
+    document.title = 'Sampah · ArcaNoe';
     el.content.innerHTML = '<div class="muted">Memuat...</div>';
     let items;
     try {
@@ -6619,7 +6892,7 @@
     const parts = at.split('/').slice(1);
     const id = parts[0];
     const subParts = parts.slice(1);
-    document.title = 'Sampah · AI Note';
+    document.title = 'Sampah · ArcaNoe';
     el.content.innerHTML = '<div class="muted">Memuat...</div>';
 
     let data;
@@ -6632,10 +6905,10 @@
     }
     if (currentPath !== at) return;
 
-    // Breadcrumb: AI Note > Sampah > nama item > subfolder...
+    // Breadcrumb: ArcaNoe > Sampah > nama item > subfolder...
     const sep = `<span class="sep">${icon('chevron')}</span>`;
     const rootHref = hashFor('_trash/' + id);
-    const crumbs = [`<a href="#/">AI Note</a>`, sep, `<a href="#/_trash">Sampah</a>`, sep];
+    const crumbs = [`<a href="#/">ArcaNoe</a>`, sep, `<a href="#/_trash">Sampah</a>`, sep];
     crumbs.push(subParts.length ? `<a href="${rootHref}">${esc(data.name.replace(/\.md$/i, ''))}</a>` : `<span class="current">${esc(data.name.replace(/\.md$/i, ''))}</span>`);
     subParts.forEach((part, i) => {
       const last = i === subParts.length - 1;
@@ -7508,10 +7781,10 @@
           e.stopPropagation();
           if (!currentRel || openBtn.disabled) return;
           // Server berjalan sebagai Windows Service (Session 0), jadi Explorer yang dibukanya tidak tampil.
-          // Folder dibuka lewat protokol ainote-open:// yang ditangani open-helper.js di sesi user
+          // Folder dibuka lewat protokol arcanoe-open:// yang ditangani open-helper.js di sesi user
           // (daftarkan sekali dengan register-protocol.bat).
           const a = document.createElement('a');
-          a.href = 'ainote-open://reveal?file=' + encodeURIComponent(currentRel);
+          a.href = 'arcanoe-open://reveal?file=' + encodeURIComponent(currentRel);
           a.rel = 'noopener';
           document.body.appendChild(a);
           a.click();

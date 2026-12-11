@@ -1,5 +1,5 @@
 'use strict';
-// Pembuka folder lokasi lampiran untuk link ainote-open://reveal?file=<path relatif>.
+// Pembuka folder lokasi lampiran untuk link arcanoe-open://reveal?file=<path relatif>.
 // Dijalankan Windows di sesi user yang login (lewat open-helper.vbs), bukan oleh service,
 // sehingga jendela Explorer benar-benar tampil di desktop.
 // Didaftarkan oleh register-protocol.bat. Link bisa dipicu halaman web mana pun, jadi helper ini
@@ -22,7 +22,7 @@ function parseRel(rawUrl) {
   } catch {
     return null;
   }
-  if (u.protocol !== 'ainote-open:') return null;
+  if (u.protocol !== 'arcanoe-open:') return null;
   const action = (u.hostname || u.pathname.replace(/^\/+/, '')).replace(/\/+$/, '');
   if (action !== 'reveal') return null;
   const rel = u.searchParams.get('file') || '';

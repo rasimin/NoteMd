@@ -1,6 +1,6 @@
-# AI Note MCP Server
+# ArcaNoe MCP Server
 
-MCP server untuk menghubungkan catatan **AI Note**, lampiran, source code lokal (read-only), skema database client, dan folder `AutoCreateAI` ke **Antigravity**, **Claude Code**, dan **Codex** di Windows — baik secara **lokal (`stdio`)** maupun lewat **intranet / LAN (`http://<IP-LAPTOP>:<PORT>/mcp`)**.
+MCP server untuk menghubungkan catatan **ArcaNoe**, lampiran, source code lokal (read-only), skema database client, dan folder `AutoCreateAI` ke **Antigravity**, **Claude Code**, dan **Codex** di Windows — baik secara **lokal (`stdio`)** maupun lewat **intranet / LAN (`http://<IP-LAPTOP>:<PORT>/mcp`)**.
 
 ## Isi Folder `APP/mcp/`
 - `mcp-core.js` — definisi bersama 13 tool MCP, loader aturan, dan keamanan path/DB.
@@ -28,9 +28,9 @@ Tambahkan ke file konfigurasi MCP Antigravity (`C:\Users\<USER>\.gemini\antigrav
 ```json
 {
   "mcpServers": {
-    "ai-note": {
+    "arcanoe": {
       "command": "node",
-      "args": ["D:\\Rasimin\\AI Note\\APP\\mcp\\mcp.js"]
+      "args": ["D:\\Rasimin\\ArcaNoe\\APP\\mcp\\mcp.js"]
     }
   }
 }
@@ -40,7 +40,7 @@ Tambahkan ke file konfigurasi MCP Antigravity (`C:\Users\<USER>\.gemini\antigrav
 Jalankan di PowerShell / terminal:
 
 ```powershell
-claude mcp add ai-note -- node "D:\Rasimin\AI Note\APP\mcp\mcp.js"
+claude mcp add arcanoe -- node "D:\Rasimin\ArcaNoe\APP\mcp\mcp.js"
 ```
 
 Atau tambahkan ke `~/.claude.json`:
@@ -48,9 +48,9 @@ Atau tambahkan ke `~/.claude.json`:
 ```json
 {
   "mcpServers": {
-    "ai-note": {
+    "arcanoe": {
       "command": "node",
-      "args": ["D:\\Rasimin\\AI Note\\APP\\mcp\\mcp.js"]
+      "args": ["D:\\Rasimin\\ArcaNoe\\APP\\mcp\\mcp.js"]
     }
   }
 }
@@ -60,23 +60,23 @@ Atau tambahkan ke `~/.claude.json`:
 Tambahkan ke `%USERPROFILE%\.codex\config.toml`:
 
 ```toml
-[mcp_servers.ai_note]
+[mcp_servers.arcanoe]
 command = "node"
-args = ["D:\\Rasimin\\AI Note\\APP\\mcp\\mcp.js"]
+args = ["D:\\Rasimin\\ArcaNoe\\APP\\mcp\\mcp.js"]
 ```
 
 ---
 
 ## Akses Intranet / Laptop Lain (`Remote HTTP /mcp`)
 
-Jika ingin mengakses MCP AI Note dari **laptop lain dalam satu jaringan intranet / LAN** (menggunakan Streamable HTTP di `http://<IP-LAPTOP-SERVER>:<PORT>/mcp`):
+Jika ingin mengakses MCP ArcaNoe dari **laptop lain dalam satu jaringan intranet / LAN** (menggunakan Streamable HTTP di `http://<IP-LAPTOP-SERVER>:<PORT>/mcp`):
 
-### 1. Persiapan di Laptop Server AI Note
+### 1. Persiapan di Laptop Server ArcaNoe
 1. Pastikan `APP/settings.json` menggunakan `"host": "0.0.0.0"` (agar server mendengar di semua interface LAN; cek juga port-nya, default `3001`).
 2. Pastikan Windows Firewall mengizinkan port `3001` (atau port di `settings.json`) pada profil **Private** / intranet.
-3. Restart AI Note lewat `APP/restart.bat` agar `server.js` memuat endpoint `/mcp`.
+3. Restart ArcaNoe lewat `APP/restart.bat` agar `server.js` memuat endpoint `/mcp`.
 4. Ambil Bearer token Anda dari file `APP/mcp/mcp-secret.json` (otomatis dibuat saat server dijalankan; jangan bagikan/commit token ini).
-   - Opsional: Anda juga bisa menimpa token dengan environment variable `AI_NOTE_MCP_TOKEN`, atau membatasi IP client lewat `httpAllowedIps` di `APP/mcp/mcp-config.json`.
+   - Opsional: Anda juga bisa menimpa token dengan environment variable `ARCANOE_MCP_TOKEN` (nama lama `AI_NOTE_MCP_TOKEN` masih diterima), atau membatasi IP client lewat `httpAllowedIps` di `APP/mcp/mcp-config.json`.
 
 Ganti `<IP-SERVER>` dan `<TOKEN_MCP_ANDA>` di contoh konfigurasi laptop client di bawah:
 
@@ -86,7 +86,7 @@ Tambahkan ke `mcp_config.json`:
 ```json
 {
   "mcpServers": {
-    "ai-note": {
+    "arcanoe": {
       "serverUrl": "http://<IP-SERVER>:3001/mcp",
       "headers": {
         "Authorization": "Bearer <TOKEN_MCP_ANDA>"
@@ -100,7 +100,7 @@ Tambahkan ke `mcp_config.json`:
 Jalankan di PowerShell laptop client:
 
 ```powershell
-claude mcp add --transport http ai-note http://<IP-SERVER>:3001/mcp --header "Authorization: Bearer <TOKEN_MCP_ANDA>"
+claude mcp add --transport http arcanoe http://<IP-SERVER>:3001/mcp --header "Authorization: Bearer <TOKEN_MCP_ANDA>"
 ```
 
 Atau tambahkan ke `~/.claude.json`:
@@ -108,7 +108,7 @@ Atau tambahkan ke `~/.claude.json`:
 ```json
 {
   "mcpServers": {
-    "ai-note": {
+    "arcanoe": {
       "type": "http",
       "url": "http://<IP-SERVER>:3001/mcp",
       "headers": {
@@ -120,10 +120,10 @@ Atau tambahkan ke `~/.claude.json`:
 ```
 
 ### 4. Laptop Client — Codex (CLI / Extension)
-Set environment variable `AI_NOTE_MCP_TOKEN=<TOKEN_MCP_ANDA>` di laptop client, lalu tambahkan ke `%USERPROFILE%\.codex\config.toml`:
+Set environment variable `ARCANOE_MCP_TOKEN=<TOKEN_MCP_ANDA>` di laptop client, lalu tambahkan ke `%USERPROFILE%\.codex\config.toml`:
 
 ```toml
-[mcp_servers.ai_note]
+[mcp_servers.arcanoe]
 url = "http://<IP-SERVER>:3001/mcp"
-bearer_token_env_var = "AI_NOTE_MCP_TOKEN"
+bearer_token_env_var = "ARCANOE_MCP_TOKEN"
 ```

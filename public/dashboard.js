@@ -800,7 +800,7 @@
   window.renderDashboardPage = function renderDashboardPage() {
     const contentEl = $('#content');
     if (!contentEl) return;
-    document.title = 'Dashboard · AI Note';
+    document.title = 'Dashboard · ArcaNoe';
     state = loadCached();
     contentEl.innerHTML = `<div class="dash">
       <header class="dash-head">

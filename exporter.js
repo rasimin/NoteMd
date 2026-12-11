@@ -112,7 +112,7 @@ function findBrowser() {
   return findBrowsers()[0];
 }
 
-// Jalankan Edge/Chrome headless sekali. noSandbox dipakai sebagai percobaan kedua: saat AI Note berjalan sebagai
+// Jalankan Edge/Chrome headless sekali. noSandbox dipakai sebagai percobaan kedua: saat ArcaNoe berjalan sebagai
 // Windows Service (akun SYSTEM), sandbox browser tidak bisa dibuat dan Edge keluar dengan galat (mis. kode 1002).
 function printToPdf(browser, html, noSandbox) {
   return new Promise((resolve, reject) => {

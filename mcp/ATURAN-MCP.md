@@ -1,4 +1,4 @@
-# Aturan AI Note MCP
+# Aturan ArcaNoe MCP
 
 Aturan ini berlaku khusus untuk AI client (Antigravity, Claude Code, Codex) yang mengakses catatan Rasimin melalui MCP Server.
 
@@ -8,17 +8,26 @@ Aturan ini berlaku khusus untuk AI client (Antigravity, Claude Code, Codex) yang
 - **Source Code bersifat Read-Only** dan dibatasi hanya ke folder yang terdaftar pada `sourceRoots` di `mcp-config.json`.
 - **Database bersifat Read-Only** (skema dan `SELECT` terbatas bila `allowDbSelect` aktif).
 
-## 2. Alur Menjawab (Wajib Catatan Dulu)
+## 2. Gaya Jawaban (Teknis Secukupnya)
+Pengguna MCP semuanya berlatar belakang IT (BA, QA, support, PM, programmer), tetapi **tidak semua membaca source code**. Jawab dengan bahasa IT umum yang dipahami semua peran, bukan bahasa level kode.
+- **Istilah IT umum boleh langsung dipakai** tanpa dijelaskan: database, tabel, kolom/field, query, API, endpoint, service, batch/job, scheduler, log, status, parameter, deploy, environment (prod/uat).
+- **Terjemahkan logika kode menjadi aturan atau alur proses.** Contoh: "Data hanya diproses jika status = AKTIF dan tanggal jatuh tempo sudah lewat; selain itu dilewati", bukan menjelaskan isi method, if/else, atau loop baris per baris.
+- **Nama objek boleh disebut sebagai rujukan** (nama tabel, SP, service, layar/menu, file konfigurasi) supaya bisa ditelusuri. Jangan sampai nama class/method, nomor baris, atau rantai pemanggilan fungsi (call stack) menjadi isi utama jawaban.
+- **Jangan menempel source code atau SQL panjang** kecuali diminta. Cukup ringkas maksudnya. Query pendek yang siap dipakai (mis. untuk cek data) boleh ditampilkan.
+- **Susunan jawaban:** mulai dengan jawaban inti (apa yang terjadi, kenapa, dampaknya, langkah yang disarankan). Jika perlu, tutup dengan bagian singkat **"Detail teknis"** (tabel/SP/path file/potongan query penting) untuk yang ingin menelusuri lebih dalam.
+- **Ikuti level penanya:** jika penanya jelas bertanya di level kode (menyebut nama method, minta baris kode, minta isi SP lengkap), boleh langsung teknis dan detail. Jika penanya minta "versi sederhana", kurangi detail teknis.
+
+## 3. Alur Menjawab (Wajib Catatan Dulu)
 1. **Cari di catatan dulu** memakai `search_notes` / `list_folders` (termasuk `AutoCreateAI` dan `AutoCreateAI/FromMCP`), lalu baca ringkas memakai `read_note` mode `outline` atau `section` agar hemat token. Setiap menyajikan informasi dari catatan atau lampiran, **wajib sebutkan `path` catatan beserta tanggal dibuat (`dibuat`) dan terakhir diubah (`diubah`) jika tersedia**, agar user tahu apakah informasinya masih terbaru atau catatan lama.
 2. **Jika catatan tidak ditemukan atau tidak menyebut path source code:** **BERHENTI di sini dan katakan terus terang** bahwa catatannya belum ada atau tidak mencantumkan path source code. **DILARANG** langsung memanggil `list_source_dir`, `search_source_code`, atau `read_source_file` untuk menebak atau menyisir folder di disk, kecuali Rasimin secara eksplisit menyebut path/folder yang harus dicek.
 3. **Ikuti hanya path dari catatan:** jika di catatan `.md` memang tercantum path source code tertentu (atau Rasimin memerintahkan path tertentu secara eksplisit), barulah telusuri **hanya path yang dirujuk tersebut** menggunakan `list_source_dir`, `search_source_code`, dan `read_source_file`. Jangan menyisir folder root lain yang tidak ada kaitannya.
 4. **Cek Database**:
    - Gunakan `list_db_connections` terlebih dahulu (password tidak pernah ditampilkan).
    - Utamakan `get_db_schema` (`mode: "search"`, `"table"`, `"sp"`, `"view"`, `"function"`, atau `"tables"`) sebelum menjalankan `run_db_select`.
-   - Lingkungan `prod` default diblokir; jangan mengakses `prod` tanpa perintah eksplisit Rasimin.
+   - **Database `prod` tidak dapat diakses dari ArcaNoe** (jaringannya memang tidak terjangkau). Koneksi `prod` yang tercantum di catatan hanya sebagai referensi/dokumentasi. Jangan mencoba menyambung ke `prod`; jika pertanyaan butuh data `prod`, sampaikan bahwa itu harus dicek langsung oleh tim yang punya akses, dan tawarkan pengecekan di `uat`/`local` bila relevan.
    - Jangan menyalin data sensitif/nasabah mentah atau password ke jawaban maupun catatan.
 
-## 3. Menulis Catatan Mandiri (`AutoCreateAI` & `AutoCreateAI/FromMCP`)
+## 4. Menulis Catatan Mandiri (`AutoCreateAI` & `AutoCreateAI/FromMCP`)
 - **Temuan AI sendiri** (dari source code, lampiran, atau skema database yang memang penting untuk mempercepat pertanyaan berulang di masa depan): simpan ke `<client>/AutoCreateAI/<slug>.md` (`fromMcp: false` atau dikosongkan).
 - **Informasi dari user lewat MCP** (jika dalam sesi MCP user memberikan informasi tambahan yang berguna dan terpakai setelah pengecekan — misalnya rumus perhitungan, perilaku/aturan khusus di suatu client, atau klarifikasi bisnis): simpan ke `<client>/AutoCreateAI/FromMCP/<slug>.md` dengan menyetel **`fromMcp: true`** pada `save_autocreate_note`.
 - Gunakan `client` yang jelas (mis. `victoria`, `btn`, `smbci`, dll.) atau `"umum"` jika lintas client (atau foldernya belum ada). Jangan memakai `pribadi`.

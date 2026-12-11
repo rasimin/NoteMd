@@ -11,6 +11,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[ai-note-mcp] Fatal:', err);
+  console.error('[arcanoe-mcp] Fatal:', err);
   process.exit(1);
 });
