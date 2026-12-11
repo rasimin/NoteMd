@@ -19,7 +19,21 @@
       .replace(/"/g, '&quot;');
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+  // Folder sistem ArcaNoe dan AGENTS.md/CLAUDE.md di akar dikunci (sama dengan system-folder.js di server).
+  const SYSTEM_DIR = 'arcanoe';
+  const LOCKED_ROOT_FILES = ['agents.md', 'claude.md'];
+  const isSystemPath = (p) => {
+    const r = String(p || '').toLowerCase();
+    return r === SYSTEM_DIR || r.startsWith(SYSTEM_DIR + '/');
+  };
+  const isLockedPath = (p) => {
+    const r = String(p || '').toLowerCase();
+    return isSystemPath(r) || (!r.includes('/') && LOCKED_ROOT_FILES.includes(r));
+  };
+  const LOCKED_TOAST = 'Folder sistem "arcanoe" dan AGENTS.md/CLAUDE.md dikunci: tidak bisa di-rename, dihapus, atau dipindah.';
+
   const ICONS = {
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     moreV: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
     columns: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>',
@@ -344,7 +358,7 @@
     if (reopen) return;
     const node = nodeIndex.get(p);
     if (!node) return;
-    const items = isReadOnly()
+    let items = isReadOnly()
       ? [['copy-link', 'link', 'Salin link', 'Bagikan link ke pengguna di jaringan internal']]
       : node.type === 'dir'
         ? [
@@ -362,6 +376,8 @@
             ['move', 'move', 'Pindahkan file', 'Pindah ke folder lain atau ubah nama'],
             ['delete', 'trash', 'Hapus catatan', 'Pindahkan ke _trash, masih bisa dipulihkan', true],
           ];
+    // Item terkunci: tanpa rename/pindah/hapus; folder sistem juga tanpa catatan/folder baru.
+    if (isLockedPath(p)) items = items.filter(([act]) => !['rename', 'move', 'delete', 'new-note', 'new-folder'].includes(act));
     const m = document.createElement('div');
     m.className = 'menu row-menu';
     m.setAttribute('role', 'menu');
@@ -406,15 +422,18 @@
 
   function renderNode(node, depth) {
     const p = esc(node.path);
-    const dragAttr = isReadOnly() ? 'false' : 'true';
+    const locked = isLockedPath(node.path);
+    const dragAttr = isReadOnly() || locked ? 'false' : 'true';
+    const lockBadge = locked ? `<span class="tree-lock" title="Dikunci: tidak bisa di-rename, dihapus, atau dipindah">${icon('lock')}</span>` : '';
     if (node.type === 'file') {
       const active = node.path === currentPath ? ' active' : '';
-      return `<div class="tree-row" draggable="${dragAttr}" data-type="file" data-path="${p}"><a class="tree-item tree-file${active}" style="--depth:${depth}" href="${hashFor(node.path)}" title="${p}" draggable="false">${icon('file')}<span class="label">${esc(node.title || node.name)}</span></a>${rowActions(node)}</div>`;
+      return `<div class="tree-row" draggable="${dragAttr}" data-type="file" data-path="${p}"><a class="tree-item tree-file${active}" style="--depth:${depth}" href="${hashFor(node.path)}" title="${p}" draggable="false">${icon('file')}<span class="label">${esc(node.title || node.name)}</span>${locked && !isSystemPath(node.path) ? lockBadge : ''}</a>${rowActions(node)}</div>`;
     }
     const open = node._forceOpen ? true : !collapsed.has(node.path);
     const dirActive = node.path === currentPath ? ' active' : '';
     const children = node.children.map((c) => renderNode(c, depth + 1)).join('');
-    return `<div class="tree-group"><div class="tree-row" draggable="${dragAttr}" data-type="dir" data-path="${p}"><button type="button" class="tree-item tree-dir${dirActive}" style="--depth:${depth}" data-dir="${p}" aria-expanded="${open}"><span class="chev">${icon('chevron')}</span>${icon('folder')}<span class="label">${esc(node.name)}</span><span class="count">${countFiles(node)}</span></button>${rowActions(node)}</div><div class="tree-children"${open ? '' : ' hidden'}>${children}</div></div>`;
+    const sysCls = node.system ? ' tree-system' : '';
+    return `<div class="tree-group"><div class="tree-row" draggable="${dragAttr}" data-type="dir" data-path="${p}"><button type="button" class="tree-item tree-dir${dirActive}${sysCls}" style="--depth:${depth}" data-dir="${p}" aria-expanded="${open}"><span class="chev">${icon('chevron')}</span>${icon('folder')}<span class="label">${esc(node.name)}</span>${node.system ? lockBadge : ''}<span class="count">${countFiles(node)}</span></button>${rowActions(node)}</div><div class="tree-children"${open ? '' : ' hidden'}>${children}</div></div>`;
   }
 
   function filterTreeNode(node, q) {
@@ -691,7 +710,7 @@
         <div class="sheet-actions">
           <button type="button" class="sheet-btn" data-act="open">${icon(isDir ? 'folder' : 'file')}<span>Buka ${isDir ? 'folder' : 'catatan'}</span></button>
           <button type="button" class="sheet-btn" data-act="copy-link">${icon('link')}<span>Salin link</span></button>
-          ${ro ? '' : isDir ? `
+          ${ro || isLockedPath(path) ? '' : isDir ? `
             <button type="button" class="sheet-btn" data-act="new-note">${icon('filePlus')}<span>Catatan baru di folder ini</span></button>
             <button type="button" class="sheet-btn" data-act="new-folder">${icon('folderPlus')}<span>Folder baru di sini</span></button>
             <button type="button" class="sheet-btn" data-act="rename">${icon('pencil')}<span>Ganti nama folder</span></button>
@@ -2273,12 +2292,12 @@
   // ---------- Tampilan folder / beranda ----------
   function noteCard(n) {
     const tags = (n.tags || []).map((t) => `<span class="chip">#${esc(t)}</span>`).join('');
-    return `<a class="card note-card" draggable="${isReadOnly() ? 'false' : 'true'}" data-type="file" data-path="${esc(n.path)}" href="${hashFor(n.path)}"><div class="card-header"><h3 class="card-title">${icon('file')}<span>${esc(n.title || n.name)}</span></h3></div><div class="card-content">${n.preview ? `<p class="card-preview">${esc(n.preview)}</p>` : ''}${tags ? `<div class="card-tags">${tags}</div>` : ''}<span class="muted card-meta">${esc(fmt(n.mtime))}</span></div></a>`;
+    return `<a class="card note-card" draggable="${isReadOnly() || isLockedPath(n.path) ? 'false' : 'true'}" data-type="file" data-path="${esc(n.path)}" href="${hashFor(n.path)}"><div class="card-header"><h3 class="card-title">${icon('file')}<span>${esc(n.title || n.name)}</span></h3></div><div class="card-content">${n.preview ? `<p class="card-preview">${esc(n.preview)}</p>` : ''}${tags ? `<div class="card-tags">${tags}</div>` : ''}<span class="muted card-meta">${esc(fmt(n.mtime))}</span></div></a>`;
   }
 
   function dirCard(d) {
     const n = countFiles(d);
-    return `<a class="card" draggable="${isReadOnly() ? 'false' : 'true'}" data-type="dir" data-path="${esc(d.path)}" href="${hashFor(d.path)}"><div class="card-header"><h3 class="card-title">${icon('folder')}<span>${esc(d.name)}</span></h3><p class="card-desc">${n} catatan</p></div></a>`;
+    return `<a class="card" draggable="${isReadOnly() || isLockedPath(d.path) ? 'false' : 'true'}" data-type="dir" data-path="${esc(d.path)}" href="${hashFor(d.path)}"><div class="card-header"><h3 class="card-title">${icon('folder')}<span>${esc(d.name)}</span></h3><p class="card-desc">${n} catatan</p></div></a>`;
   }
 
   function collectFiles(node, out = []) {
@@ -2314,14 +2333,14 @@
     }
     const dp = esc(node.path);
     const linkBtnHtml = `<button type="button" class="btn btn-ghost btn-icon btn-sm" id="copy-dir-link-btn" aria-label="Salin link folder" title="Salin link folder">${icon('link')}</button>`;
-    const moreMenuHtml = isReadOnly()
+    const moreMenuHtml = isReadOnly() || isLockedPath(node.path)
       ? ''
       : `<div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi folder" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" data-action="new-note" data-path="${dp}">${icon('filePlus')}<span>Catatan baru</span></button><button type="button" role="menuitem" class="with-icon" data-action="new-folder" data-path="${dp}">${icon('folderPlus')}<span>Folder baru</span></button><button type="button" role="menuitem" class="with-icon" data-action="import" data-path="${dp}">${icon('upload')}<span>Impor Markdown</span></button>${isRoot ? '' : `<button type="button" role="menuitem" class="with-icon" data-action="rename" data-path="${dp}">${icon('pencil')}<span>Ganti nama</span></button><button type="button" role="menuitem" class="with-icon" data-action="move" data-path="${dp}">${icon('move')}<span>Pindahkan</span></button><div class="menu-sep"></div><button type="button" role="menuitem" class="with-icon danger" data-action="delete" data-path="${dp}">${icon('trash')}<span>Hapus folder</span></button>`}</div></div>`;
     const actions = `<div class="dir-actions">${linkBtnHtml}${moreMenuHtml}</div>`;
     html = `<div class="page-head"><div class="page-head-text">${headText}</div>${actions}</div>` + html;
     el.content.innerHTML = html;
     $('#copy-dir-link-btn')?.addEventListener('click', () => copyShareLink(node.path));
-    if (!isReadOnly()) setupMenu('#more-btn', '#more-menu');
+    if (!isReadOnly() && !isLockedPath(node.path)) setupMenu('#more-btn', '#more-menu');
     if (window.gsap) {
       gsap.fromTo('.page-head', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'opacity,transform' });
       const cards = el.content.querySelectorAll('.card');
@@ -2374,8 +2393,8 @@
       : `<button type="button" class="btn btn-ghost btn-icon btn-sm${bmActive ? ' is-bookmarked' : ''}" id="bookmark-btn" aria-pressed="${bmActive}" aria-label="${bmActive ? 'Hapus dari bookmark' : 'Tambah ke bookmark'}" title="${bmActive ? 'Sudah di-bookmark · Klik untuk hapus' : 'Tambah ke bookmark'}">${icon('bookmark')}</button>`;
     const editBtnHtml = ro ? '' : `<button type="button" class="btn btn-ghost btn-icon btn-sm" id="edit-btn" aria-label="Edit">${icon('pencil')}</button>`;
     const copyLinkBtnHtml = `<div class="menu-wrap link-pop-wrap"><div class="link-btn-group"><button type="button" class="pub-ind-pill" id="link-pub-ind" hidden title="Halaman ini dipublish ke publik (tanpa login). Klik untuk kelola."><span class="pub-ind-dot"></span><span>Publik</span></button><button type="button" class="btn btn-ghost btn-icon btn-sm" id="copy-link-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Bagikan / salin link catatan" title="Bagikan / salin link catatan">${icon('link')}</button></div><div class="link-pop" id="link-pop" role="dialog" aria-label="Bagikan link catatan" hidden></div></div>`;
-    const renameMenuHtml = ro ? '' : `<button type="button" role="menuitem" class="with-icon" id="rename-btn">${icon('pencil')}<span>Ganti nama file</span></button><button type="button" role="menuitem" class="with-icon" id="move-btn">${icon('move')}<span>Pindahkan</span></button><div class="menu-sep"></div>`;
-    const deleteMenuHtml = ro ? '' : `<div class="menu-sep"></div><button type="button" role="menuitem" class="with-icon danger" id="delete-btn">${icon('trash')}<span>Hapus</span></button>`;
+    const renameMenuHtml = ro || isLockedPath(node.path) ? '' : `<button type="button" role="menuitem" class="with-icon" id="rename-btn">${icon('pencil')}<span>Ganti nama file</span></button><button type="button" role="menuitem" class="with-icon" id="move-btn">${icon('move')}<span>Pindahkan</span></button><div class="menu-sep"></div>`;
+    const deleteMenuHtml = ro || isLockedPath(node.path) ? '' : `<div class="menu-sep"></div><button type="button" role="menuitem" class="with-icon danger" id="delete-btn">${icon('trash')}<span>Hapus</span></button>`;
     el.content.innerHTML = `<article class="note-view"><div class="note-meta">${badgesFor(node.path, data.lingkungan)}<span class="muted">Dibuat ${esc(fmt(data.created ?? data.mtime))}</span><span class="muted">·</span><span class="muted">Diubah ${esc(fmt(data.modified ?? data.mtime))}</span>${data.hasMeta ? '' : '<span class="badge badge-outline" title="File ini belum punya dibuat/diubah di bagian atas. Tanggal diambil dari file.">Tanpa metadata</span>'}<span class="spacer"></span><div class="note-actions">${bmBtnHtml}${copyLinkBtnHtml}${editBtnHtml}<div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi catatan" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" id="copy-link-menu-btn">${icon('link')}<span>Salin link</span></button><button type="button" role="menuitem" class="with-icon" id="history-btn">${icon('history')}<span>Riwayat</span></button><div class="menu-sep"></div>${renameMenuHtml}<div class="menu-label">Ekspor</div><button type="button" role="menuitem" class="with-icon" data-export="md">${icon('download')}<span>Markdown</span><small>.md</small></button><button type="button" role="menuitem" class="with-icon" data-export="html">${icon('download')}<span>HTML</span><small>.html</small></button><button type="button" role="menuitem" class="with-icon" data-export="pdf">${icon('download')}<span>PDF</span><small>.pdf</small></button><button type="button" role="menuitem" class="with-icon" data-export="docx">${icon('download')}<span>Word</span><small>.docx</small></button>${deleteMenuHtml}</div></div></div></div>${summaryHtml(data)}${tagsHtml(data.tag)}<div class="prose" id="prose">${data.html}</div></article>`;
     if (window.gsap) {
       gsap.fromTo('#content > article', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out' });
@@ -5193,6 +5212,7 @@
   }
 
   async function actionNewNote(folder = contextDir()) {
+    if (isSystemPath(folder)) return toast(`Catatan baru tidak bisa dibuat di folder sistem "${SYSTEM_DIR}".`);
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
       return;
@@ -5216,6 +5236,7 @@
   }
 
   async function actionNewFolder(parent = contextDir()) {
+    if (isSystemPath(parent)) return toast(`Folder baru tidak bisa dibuat di folder sistem "${SYSTEM_DIR}".`);
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
       return;
@@ -5555,6 +5576,7 @@
   });
 
   async function actionDelete(p) {
+    if (isLockedPath(p)) return toast(LOCKED_TOAST);
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
       return;
@@ -5580,6 +5602,7 @@
   }
 
   async function actionRename(p) {
+    if (isLockedPath(p)) return toast(LOCKED_TOAST);
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
       return;
@@ -5925,6 +5948,7 @@
   }
 
   async function actionMoveDialog(p) {
+    if (isLockedPath(p)) return toast(LOCKED_TOAST);
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
       return;

@@ -151,6 +151,10 @@ kbd {
 .tree-item.active { background: hsl(var(--accent)); font-weight: 500; }
 .tree-item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-item .count { font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
+/* Folder sistem ArcaNoe dan file yang dikunci */
+.tree-item .tree-lock { display: inline-flex; flex: none; color: hsl(var(--muted-foreground)); opacity: 0.8; }
+.tree-item .tree-lock .icon { width: 12px; height: 12px; }
+.tree-item.tree-system .label { font-weight: 600; }
 .tree-item .chev { display: inline-flex; margin: -0.25rem; padding: 0.25rem; border-radius: 4px; color: hsl(var(--muted-foreground)); transition: transform 0.15s; }
 .tree-item .chev:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
 .tree-item[aria-expanded="true"] .chev { transform: rotate(90deg); }

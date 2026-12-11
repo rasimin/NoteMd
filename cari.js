@@ -35,8 +35,9 @@ if (opt.help) {
   process.exit(0);
 }
 
-// File di akar folder (STANDAR-CATATAN.md, ATURAN-AI.md) adalah aturan, bukan catatan; tidak ikut dicari.
-const notes = lib.loadAllNotes().filter((n) => n.path.includes('/'));
+// File aturan (di akar folder atau di folder sistem arcanoe/) bukan catatan; tidak ikut dicari.
+const Sys = require('./system-folder');
+const notes = lib.loadAllNotes().filter((n) => !Sys.isRulePath(n.path));
 const day = (ms) => lib.formatDate(ms).slice(0, 10);
 const one = (s, n = 160) => {
   s = String(s || '').replace(/\s+/g, ' ').trim();

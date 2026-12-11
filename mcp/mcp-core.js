@@ -10,6 +10,7 @@ const RULES_FILE = path.join(MCP_DIR, 'ATURAN-MCP.md');
 
 const { NOTES_DIR: ROOT } = require(path.join(APP_DIR, 'config'));
 const lib = require(path.join(APP_DIR, 'notes-lib'));
+const Sys = require(path.join(APP_DIR, 'system-folder'));
 const dbl = require(path.join(APP_DIR, 'db-lib'));
 const riwayat = require(path.join(APP_DIR, 'riwayat-lib'));
 
@@ -200,9 +201,9 @@ function createMcpServer() {
 server.registerTool(
   'get_rules',
   {
-    description: 'Baca aturan khusus MCP (ATURAN-MCP.md) dan opsional aturan umum catatan (ATURAN-AI.md).',
+    description: 'Baca aturan khusus MCP (ATURAN-MCP.md) dan opsional aturan umum catatan (arcanoe/ATURAN-AI.md).',
     inputSchema: {
-      includeGeneral: z.boolean().optional().describe('Sertakan Document/ATURAN-AI.md juga (default false)'),
+      includeGeneral: z.boolean().optional().describe('Sertakan Document/arcanoe/ATURAN-AI.md juga (default false)'),
     },
     annotations: { readOnlyHint: true },
   },
@@ -210,7 +211,7 @@ server.registerTool(
     let out = readRulesText();
     if (includeGeneral) {
       try {
-        out += '\n\n---\n\n' + fs.readFileSync(path.join(ROOT, 'ATURAN-AI.md'), 'utf8');
+        out += '\n\n---\n\n' + fs.readFileSync(path.join(ROOT, Sys.SYSTEM_DIR, 'ATURAN-AI.md'), 'utf8');
       } catch {}
     }
     return textResult(out);
@@ -229,7 +230,7 @@ server.registerTool(
     annotations: { readOnlyHint: true },
   },
   async ({ client, folder }) => {
-    const notes = lib.loadAllNotes().filter((n) => n.path.includes('/'));
+    const notes = lib.loadAllNotes().filter((n) => !Sys.isRulePath(n.path));
     const fClean = folder ? normalizeRel(folder).toLowerCase() : '';
     const cClean = client ? client.trim().toLowerCase() : '';
     const counts = new Map();
@@ -275,7 +276,7 @@ server.registerTool(
     const dibuat = args.createdRange ? lib.parseDateRange(args.createdRange) : null;
     if (args.createdRange && !dibuat) return textResult(`Format createdRange tidak dikenal: ${args.createdRange}`, true);
 
-    const notes = lib.loadAllNotes().filter((n) => n.path.includes('/'));
+    const notes = lib.loadAllNotes().filter((n) => !Sys.isRulePath(n.path));
     const limit = clamp(args.max, 1, 40, 10);
     const hits = lib.searchNotes(args.query || '', notes, {
       client: args.client,

@@ -1,9 +1,10 @@
 'use strict';
 // Pustaka untuk db.js: baca koneksi dari catatan, jaga query tetap baca-saja, format keluaran.
 const lib = require('./notes-lib');
+const Sys = require('./system-folder');
 
 // ---------- Koneksi dari catatan ----------
-// Format baku (lihat ATURAN-AI-TELUSUR.md): blok kode berbahasa "koneksi" di catatan <client>/<folder>/*.md
+// Format baku (lihat arcanoe/ATURAN-AI-TELUSUR.md): blok kode berbahasa "koneksi" di catatan <client>/<folder>/*.md
 //   nama, jenis, server, database, user, password (wajib); port, lingkungan, enkripsi,
 //   percaya-sertifikat, tls-min (opsional). Satu baris "kunci: nilai". Nilai dibaca apa adanya
 //   sampai akhir baris (password boleh berisi # atau spasi).
@@ -60,7 +61,7 @@ function muatKoneksi(notes = lib.loadAllNotes()) {
   const koneksi = [];
   const galat = [];
   for (const note of notes) {
-    if (note.path.split('/').length < 2) continue; // ATURAN-AI.md, STANDAR-CATATAN.md, dll. berisi contoh saja
+    if (Sys.isRulePath(note.path)) continue; // file aturan (akar atau folder sistem) berisi contoh saja
     const sebelum = koneksi.length;
     const re = /^```koneksi[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/gm;
     let m;

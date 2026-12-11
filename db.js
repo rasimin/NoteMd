@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Ambil skema atau jalankan SELECT ke database klien. Kredensial dibaca dari catatan (blok ```koneksi,
-// lihat ATURAN-AI-TELUSUR.md bagian "Database klien"). Password tidak pernah dicetak.
+// lihat arcanoe/ATURAN-AI-TELUSUR.md bagian "Database klien"). Password tidak pernah dicetak.
 //
 //   node ../APP/db.js koneksi [kata] [--client x] [--env prod|uat|local]
 //   node ../APP/db.js uji    <nama>

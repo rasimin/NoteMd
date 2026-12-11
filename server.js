@@ -8,6 +8,7 @@ const { exec, spawn } = require('child_process');
 const { marked } = require('marked');
 const exporter = require('./exporter');
 const H = require('./riwayat-lib');
+const Sys = require('./system-folder');
 const Pub = require('./publish-lib');
 const Bookmarks = require('./bookmarks-lib');
 const Rec = require('./recordings-lib');
@@ -544,8 +545,17 @@ function buildTree(notes, dirs) {
     const i = ENV_ORDER.indexOf(name.toLowerCase());
     return i >= 0 ? i : 99;
   };
+  // Folder sistem dan file yang dikunci ditandai agar tampilan menyembunyikan menu rename/hapus/pindah.
+  const markLocked = (node) => {
+    if (node.path && Sys.isLockedPath(node.path)) node.locked = true;
+    if (node.path && node.type === 'dir' && Sys.isSystemPath(node.path) && !node.path.includes('/')) node.system = true;
+    (node.children || []).forEach(markLocked);
+  };
+  markLocked(root);
+
   const sortNode = (node) => {
     node.children.sort((a, b) => {
+      if (!!a.system !== !!b.system) return a.system ? -1 : 1; // folder sistem selalu paling atas
       if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
       if (a.type === 'dir') {
         const d = envRank(a.name) - envRank(b.name);
@@ -1009,6 +1019,7 @@ function handleQuickCreate(req, res) {
   readJsonBody(req, res, (b) => {
     const dir = resolveQuickDir(b.folder);
     if (!dir) return sendJson(res, 400, { error: 'Folder tujuan tidak valid' });
+    if (Sys.isSystemPath(dir.parts.join('/'))) return sendJson(res, 403, { error: `Catatan baru tidak bisa dibuat di folder sistem "${Sys.SYSTEM_DIR}".` });
     if (typeof b.content !== 'string') return sendJson(res, 400, { error: 'Isi catatan tidak valid' });
     const clientId = typeof b.clientId === 'string' && /^[\w-]{1,64}$/.test(b.clientId) ? b.clientId : '';
     const knownRel = clientId ? quickClients.get(clientId) : '';
@@ -1066,6 +1077,7 @@ function handleQuickRelocate(req, res) {
     if (!parts) return sendJson(res, 400, { error: 'Path tidak valid' });
     const item = statItem(parts);
     if (!item || !item.st.isFile()) return sendJson(res, 404, { error: 'Catatan tidak ditemukan' });
+    if (Sys.isLockedPath(parts.join('/'))) return sendJson(res, 403, { error: Sys.LOCKED_MESSAGE });
 
     const oldRel = parts.join('/');
     const oldFilename = parts[parts.length - 1];
@@ -1073,6 +1085,7 @@ function handleQuickRelocate(req, res) {
     const srcFolderRel = parts.slice(0, -1).join('/');
     const dest = b.folder !== undefined ? resolveQuickDir(b.folder) : resolveDirPath(srcFolderRel);
     if (!dest) return sendJson(res, 400, { error: 'Folder tujuan tidak valid' });
+    if (Sys.isSystemPath(dest.parts.join('/'))) return sendJson(res, 403, { error: `Catatan tidak bisa dipindah ke folder sistem "${Sys.SYSTEM_DIR}".` });
 
     let newBase = oldBase;
     if (b.name !== undefined && b.name !== null && String(b.name).trim() !== '') {
@@ -1192,6 +1205,7 @@ function handleCreateNote(req, res) {
   readJsonBody(req, res, (b) => {
     const dir = resolveDirPath(b.folder ?? '');
     if (!dir) return sendJson(res, 400, { error: 'Folder tujuan tidak valid' });
+    if (Sys.isSystemPath(dir.parts.join('/'))) return sendJson(res, 403, { error: `Catatan baru tidak bisa dibuat di folder sistem "${Sys.SYSTEM_DIR}".` });
     const title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 200);
     if (!title) return sendJson(res, 400, { error: 'Judul wajib diisi' });
 
@@ -1271,6 +1285,7 @@ function handleCreateFolder(req, res) {
   readJsonBody(req, res, (b) => {
     const parent = resolveDirPath(b.parent ?? '');
     if (!parent) return sendJson(res, 400, { error: 'Folder induk tidak valid' });
+    if (Sys.isSystemPath(parent.parts.join('/'))) return sendJson(res, 403, { error: `Folder baru tidak bisa dibuat di folder sistem "${Sys.SYSTEM_DIR}".` });
     const name = cleanName(b.name);
     if (!name) return sendJson(res, 400, { error: 'Nama folder tidak valid' });
     const target = path.join(parent.full, name);
@@ -1788,10 +1803,12 @@ function handleMove(req, res) {
   readJsonBody(req, res, (b) => {
     const parts = safeParts(b.from);
     if (!parts) return sendJson(res, 400, { error: 'Path asal tidak valid' });
+    if (Sys.isLockedPath(parts.join('/'))) return sendJson(res, 403, { error: Sys.LOCKED_MESSAGE });
     const item = statItem(parts);
     if (!item) return sendJson(res, 404, { error: 'Item tidak ditemukan' });
     const dest = resolveDirPath(b.to ?? '');
     if (!dest) return sendJson(res, 400, { error: 'Folder tujuan tidak valid' });
+    if (Sys.isSystemPath(dest.parts.join('/'))) return sendJson(res, 403, { error: `Catatan tidak bisa dipindah ke folder sistem "${Sys.SYSTEM_DIR}".` });
 
     const isFile = item.st.isFile();
     const oldFilename = parts[parts.length - 1];
@@ -1853,6 +1870,7 @@ function handleRename(req, res) {
   readJsonBody(req, res, (b) => {
     const parts = safeParts(b.path);
     if (!parts) return sendJson(res, 400, { error: 'Path tidak valid' });
+    if (Sys.isLockedPath(parts.join('/'))) return sendJson(res, 403, { error: Sys.LOCKED_MESSAGE });
     const item = statItem(parts);
     if (!item) return sendJson(res, 404, { error: 'Item tidak ditemukan' });
     const isFile = item.st.isFile();
@@ -1914,6 +1932,7 @@ function handleDelete(req, res) {
   readJsonBody(req, res, (b) => {
     const parts = safeParts(b.path);
     if (!parts) return sendJson(res, 400, { error: 'Path tidak valid' });
+    if (Sys.isLockedPath(parts.join('/'))) return sendJson(res, 403, { error: Sys.LOCKED_MESSAGE });
     const item = statItem(parts);
     if (!item) return sendJson(res, 404, { error: 'Item tidak ditemukan' });
 
@@ -2184,7 +2203,7 @@ function analyzeLinks(sources, index) {
     .map(([p, from]) => ({
       path: p,
       title: titleFor(p),
-      client: p.includes('/') ? p.split('/')[0] : '',
+      client: Sys.isRulePath(p) ? '' : p.split('/')[0],
       count: from.size,
       from: [...from.entries()].map(([fp, n]) => ({ path: fp, title: titleFor(fp), n })).sort((a, b) => a.path.localeCompare(b.path, 'id')),
     }))
@@ -2262,6 +2281,17 @@ function scanDashboard() {
           continue;
         }
         if (isHiddenName(e.name)) continue;
+        if (!parts.length && Sys.isSystemPath(e.name)) {
+          // Folder sistem berisi aturan, bukan client: tidak masuk statistik, tapi tetap bisa menjadi tujuan link.
+          try {
+            for (const f of fs.readdirSync(full)) {
+              if (!/\.md$/i.test(f)) continue;
+              const rel = `${e.name}/${f}`;
+              linkIndex.set(rel.toLowerCase(), { path: rel, title: f.replace(/\.md$/i, '') });
+            }
+          } catch {}
+          continue;
+        }
         if (!parts.length) {
           totals.clients++;
           clientOf(e.name);
@@ -2325,7 +2355,7 @@ function scanDashboard() {
   };
   walk(ROOT, []);
 
-  // Catatan langsung di akar (AGENTS.md, ATURAN-AI.md, ...) tidak dihitung sebagai milik client.
+  // Catatan di akar (AGENTS.md, CLAUDE.md) dan folder sistem arcanoe/ tidak dihitung sebagai milik client.
   recent.sort((a, b) => b.modified - a.modified);
   const links = analyzeLinks(linkSources, linkIndex);
   return {
