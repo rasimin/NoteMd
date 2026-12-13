@@ -419,6 +419,31 @@ marked.use({
   },
 });
 
+// [[nama-catatan]], [[folder/nama|teks]], [[nama#judul]]: jadi link yang dicocokkan ke catatan oleh tampilan (app.js).
+// Di ekspor/publish (renderInline) cukup jadi teks biasa.
+marked.use({
+  extensions: [
+    {
+      name: 'wikilink',
+      level: 'inline',
+      start(src) {
+        const i = src.indexOf('[[');
+        return i < 0 ? undefined : i;
+      },
+      tokenizer(src) {
+        const m = /^\[\[([^\]|#\n]*)(#[^\]|\n]*)?(?:\|([^\]\n]*))?\]\]/.exec(src);
+        if (!m || !(m[1].trim() || (m[2] || '').trim())) return undefined;
+        return { type: 'wikilink', raw: m[0], target: m[1].trim(), anchor: (m[2] || '').slice(1).trim(), label: (m[3] || '').trim() };
+      },
+      renderer(t) {
+        const label = escapeHtml(t.label || (t.target ? t.target.split('/').pop().replace(/\.md$/i, '') : '') + (t.anchor ? (t.target ? ' › ' : '') + t.anchor : ''));
+        if (renderInline) return `<span class="wikilink">${label}</span>`;
+        return `<a class="wikilink" href="#" data-wiki="${escapeHtml(t.target)}" data-wiki-anchor="${escapeHtml(t.anchor)}">${label}</a>`;
+      },
+    },
+  ],
+});
+
 // ---------- Membaca folder catatan ----------
 
 const cache = new Map(); // path relatif -> { mtimeMs, size, title, text, created, modified }
@@ -1842,6 +1867,7 @@ function handleMove(req, res) {
         if (from !== to) att = { from, to };
       }
     }
+    const linkPrep = isFile && /\.md$/i.test(oldFilename) ? prepareLinkUpdate(parts.join('/')) : null;
     fs.renameSync(item.full, target);
     if (att) {
       if (path.dirname(att.from) === path.dirname(att.to)) fs.renameSync(att.from, att.to);
@@ -1860,7 +1886,13 @@ function handleMove(req, res) {
       cache.delete(oldRel);
       cache.delete(newRel);
     }
-    sendJson(res, 200, { ok: true, path: newRel });
+    let linksUpdated = 0;
+    try {
+      linksUpdated = applyLinkUpdate(linkPrep, newRel);
+    } catch (err) {
+      console.error('Gagal memperbarui link:', err);
+    }
+    sendJson(res, 200, { ok: true, path: newRel, linksUpdated });
   });
 }
 
@@ -1882,6 +1914,7 @@ function handleRename(req, res) {
     const name = isFile ? base + '.md' : base;
 
     const parentParts = parts.slice(0, -1);
+    let linkPrep = null;
     if (name === parts[parts.length - 1]) return sendJson(res, 200, { ok: true, path: parts.join('/') });
     const target = path.join(path.dirname(item.full), name);
     const sameDir = target.toLowerCase() === item.full.toLowerCase(); // hanya ganti huruf besar/kecil
@@ -1897,6 +1930,7 @@ function handleRename(req, res) {
       if (hasAtt && fs.existsSync(newAtt) && oldAtt.toLowerCase() !== newAtt.toLowerCase()) {
         return sendJson(res, 409, { error: 'Folder lampiran dengan nama itu sudah ada' });
       }
+      linkPrep = prepareLinkUpdate(parts.join('/'));
       fs.renameSync(item.full, target);
       if (hasAtt) fs.renameSync(oldAtt, newAtt);
       // Tautan lampiran di isi catatan ikut diperbarui.
@@ -1922,7 +1956,16 @@ function handleRename(req, res) {
     try {
       Bookmarks.remap(parts.join('/'), newRel);
     } catch {}
-    sendJson(res, 200, { ok: true, path: newRel });
+    let linksUpdated = 0;
+    if (isFile) {
+      cache.delete(parts.join('/'));
+      try {
+        linksUpdated = applyLinkUpdate(linkPrep, newRel);
+      } catch (err) {
+        console.error('Gagal memperbarui link:', err);
+      }
+    }
+    sendJson(res, 200, { ok: true, path: newRel, linksUpdated });
   });
 }
 
@@ -2069,19 +2112,31 @@ function trashEntries() {
 // Link yang diperiksa (di luar blok kode dan `kode inline`): [teks](tujuan), ![gambar](tujuan),
 // <img src> / <a href>, dan [[wikilink]]. Link http(s)/mailto/#anchor tidak diperiksa.
 // Tujuan relatif dihitung dari folder catatan, sama seperti saat link diklik di aplikasi.
+// Bentuk pembanding nama wikilink: [[Akses DB]] cocok dengan akses-db.md.
+const wikiKey = (s) => String(s).toLowerCase().replace(/\.md$/i, '').trim().replace(/[\s_]+/g, '-');
+
 function analyzeLinks(sources, index) {
-  const byBase = new Map(); // nama file tanpa .md (huruf kecil) -> [path]
+  const byBase = new Map(); // nama file tanpa .md (huruf kecil, juga bentuk wikiKey) -> [path]
   for (const { path: p } of index.values()) {
     const base = p.split('/').pop().replace(/\.md$/i, '').toLowerCase();
-    if (!byBase.has(base)) byBase.set(base, []);
-    byBase.get(base).push(p);
+    for (const k of new Set([base, wikiKey(base)])) {
+      if (!byBase.has(k)) byBase.set(k, []);
+      byBase.get(k).push(p);
+    }
   }
   const incoming = new Map(); // path tujuan -> Map(path sumber -> jumlah)
+  const contexts = new Map(); // "tujuan\nsumber" -> [baris teks yang memuat link] (maks. 3, untuk panel backlink)
+  let curLine = '';
   const addBacklink = (target, from) => {
     if (target === from) return;
     if (!incoming.has(target)) incoming.set(target, new Map());
     const m = incoming.get(target);
     m.set(from, (m.get(from) || 0) + 1);
+    const key = target + '\n' + from;
+    if (!contexts.has(key)) contexts.set(key, []);
+    const arr = contexts.get(key);
+    const ln = curLine.trim();
+    if (ln && arr.length < 3 && !arr.includes(ln)) arr.push(ln);
   };
   const noteAt = (rel) => index.get(rel.toLowerCase()) || null;
   const exists = (abs) => {
@@ -2133,6 +2188,7 @@ function analyzeLinks(sources, index) {
         continue;
       }
       if (/^( {4}|\t)/.test(raw) && !/^\s*([-*+]|\d+\.)\s/.test(raw)) continue; // blok kode berindentasi
+      curLine = raw;
       const line = raw.replace(/(`+)[\s\S]*?\1/g, (m) => ' '.repeat(m.length));
       const found = [];
       for (const m of line.matchAll(/(!?)\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:\s+["'(][^)]*)?\s*\)/g)) {
@@ -2151,13 +2207,14 @@ function analyzeLinks(sources, index) {
         if (f.kind === 'wiki') {
           let name = t.replace(/\\/g, '/');
           if (name.includes('/')) {
-            const hit = noteAt(/\.md$/i.test(name) ? name : name + '.md');
+            const wp = /\.md$/i.test(name) ? name : name + '.md';
+            const hit = noteAt(wp) || noteAt(normRel(baseDir, wp) || ''); // dari akar folder catatan, atau relatif ke folder catatan ini
             if (hit) addBacklink(hit.path, src.path);
             else report('Wikilink tidak cocok dengan catatan mana pun');
             continue;
           }
           name = name.replace(/\.md$/i, '').toLowerCase();
-          const hits = byBase.get(name) || [];
+          const hits = byBase.get(name) || byBase.get(wikiKey(name)) || [];
           if (!hits.length) report('Wikilink tidak cocok dengan catatan mana pun');
           else for (const h of hits) addBacklink(h, src.path);
           continue;
@@ -2208,7 +2265,316 @@ function analyzeLinks(sources, index) {
       from: [...from.entries()].map(([fp, n]) => ({ path: fp, title: titleFor(fp), n })).sort((a, b) => a.path.localeCompare(b.path, 'id')),
     }))
     .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path, 'id'));
-  return { broken, backlinks };
+  return { broken, backlinks, incoming, contexts };
+}
+
+// ---------- Graph link antar catatan (panel backlink, graph view, update link saat rename/pindah) ----------
+// Dihitung dari cache scan(); dihitung ulang hanya bila ada catatan yang berubah (path/mtime/size).
+let linkGraphCache = null;
+function getLinkGraph() {
+  const { notes } = scan();
+  const sig = notes.map((n) => `${n.path}:${n.mtimeMs}:${n.size}`).join('|');
+  if (linkGraphCache && linkGraphCache.sig === sig) return linkGraphCache;
+  const index = new Map();
+  for (const n of notes) index.set(n.path.toLowerCase(), { path: n.path, title: n.title });
+  const sources = notes.map((n) => ({ path: n.path, title: n.title, client: n.path.includes('/') ? n.path.split('/')[0] : '', text: n.text }));
+  const { incoming, contexts } = analyzeLinks(sources, index);
+  const outgoing = new Map();
+  for (const [to, from] of incoming) {
+    for (const f of from.keys()) {
+      if (!outgoing.has(f)) outgoing.set(f, new Set());
+      outgoing.get(f).add(to);
+    }
+  }
+  linkGraphCache = { sig, notes, index, incoming, outgoing, contexts };
+  return linkGraphCache;
+}
+
+const noteBase = (p) => p.split('/').pop().replace(/\.md$/i, '');
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Backlink, link keluar, dan "mention tanpa link" (judul/nama file catatan ini disebut di catatan lain tanpa link).
+function linksForNote(rel) {
+  const g = getLinkGraph();
+  const me = g.index.get(String(rel).toLowerCase());
+  if (!me) return null;
+  const key = me.path;
+  const titleOf = (p) => (g.index.get(p.toLowerCase()) || {}).title || noteBase(p);
+  const byTitle = (a, b) => a.title.localeCompare(b.title, 'id') || a.path.localeCompare(b.path, 'id');
+  const from = g.incoming.get(key) || new Map();
+  const backlinks = [...from.entries()].map(([p, n]) => ({ path: p, title: titleOf(p), n, context: g.contexts.get(key + '\n' + p) || [] })).sort(byTitle);
+  const outgoing = [...(g.outgoing.get(key) || [])].map((p) => ({ path: p, title: titleOf(p) })).sort(byTitle);
+
+  const base = noteBase(key);
+  const terms = [...new Set([me.title, base, base.replace(/[-_]+/g, ' ')].map((t) => t.trim()).filter((t) => t.length >= 4))];
+  const unlinked = [];
+  if (terms.length) {
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}_])(${terms.map(escRe).join('|')})(?=$|[^\\p{L}\\p{N}_])`, 'iu');
+    for (const n of g.notes) {
+      if (n.path === key || from.has(n.path)) continue;
+      const lines = [];
+      let fence = false;
+      for (const line of String(n.text).split(/\r?\n/)) {
+        if (/^\s*(`{3,}|~{3,})/.test(line)) {
+          fence = !fence;
+          continue;
+        }
+        if (fence || /^#\s/.test(line)) continue;
+        if (re.test(line.replace(/(`+)[\s\S]*?\1/g, ' '))) {
+          lines.push(line.trim());
+          if (lines.length >= 3) break;
+        }
+      }
+      if (lines.length) unlinked.push({ path: n.path, title: n.title, context: lines });
+      if (unlinked.length >= 50) break;
+    }
+    unlinked.sort(byTitle);
+  }
+  return { path: key, title: me.title, backlinks, outgoing, unlinked };
+}
+
+function graphData() {
+  const g = getLinkGraph();
+  const pos = new Map();
+  const nodes = g.notes.map((n, i) => {
+    pos.set(n.path, i);
+    return { path: n.path, title: n.title, client: n.path.includes('/') ? n.path.split('/')[0] : '', tags: n.tags || [] };
+  });
+  const edges = [];
+  for (const [f, tos] of g.outgoing) {
+    const a = pos.get(f);
+    if (a === undefined) continue;
+    for (const t of tos) {
+      const b = pos.get(t);
+      if (b !== undefined && a !== b) edges.push([a, b]);
+    }
+  }
+  return { nodes, edges };
+}
+
+// Ubah target link di luar blok kode/kode inline. fn(kind, target) mengembalikan target baru atau null (tidak diubah).
+// kind: 'wiki' (isi [[...]] sebelum # dan |) atau 'md' (alamat di [teks](alamat)).
+function rewriteLinkTargets(text, fn) {
+  const lines = text.split('\n');
+  let fence = null;
+  let inMeta = lines[0] && lines[0].trim() === '---';
+  let changed = false;
+  for (let i = inMeta ? 1 : 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (inMeta) {
+      if (raw.trim() === '---') inMeta = false;
+      continue;
+    }
+    const fm = raw.match(/^\s*(`{3,}|~{3,})/);
+    if (fence) {
+      if (fm && fm[1][0] === fence[0] && fm[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (fm) {
+      fence = fm[1];
+      continue;
+    }
+    const parts = raw.split(/((`+)[\s\S]*?\2)/);
+    let out = '';
+    for (let k = 0; k < parts.length; k++) {
+      const seg = parts[k];
+      if (seg === undefined) continue;
+      if (k % 3 === 1) {
+        out += seg; // kode inline
+        continue;
+      }
+      if (k % 3 === 2) continue; // isi grup backtick
+      out += seg
+        .replace(/(\[\[)([^\]|#\n]*)((?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\])/g, (m, a, name, rest) => {
+          const nn = fn('wiki', name.trim());
+          return nn === null || nn === undefined ? m : a + nn + rest;
+        })
+        .replace(/(!?\[(?:[^[\]]|\[[^\]]*\])*\]\(\s*)(<[^>]*>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)/g, (m, a, target) => {
+          const nn = fn('md', target);
+          return nn === null || nn === undefined ? m : a + nn;
+        });
+    }
+    if (out !== raw) {
+      lines[i] = out;
+      changed = true;
+    }
+  }
+  return changed ? lines.join('\n') : null;
+}
+
+// Path relatif dari folder `fromDir` ke `toRel` (keduanya relatif terhadap folder catatan).
+function relativeNotePath(fromDir, toRel) {
+  const a = fromDir ? fromDir.split('/') : [];
+  const b = toRel.split('/');
+  let i = 0;
+  while (i < a.length && i < b.length - 1 && a[i].toLowerCase() === b[i].toLowerCase()) i++;
+  return [...Array(a.length - i).fill('..'), ...b.slice(i)].join('/');
+}
+
+// Ubah alamat md: pertahankan gaya penulisan (<...>, %20) dan #anchor.
+function formatLinkTarget(original, newPath) {
+  const wrapped = /^<.*>$/.test(original);
+  const inner = wrapped ? original.slice(1, -1) : original;
+  const hashAt = inner.search(/[?#]/);
+  const suffix = hashAt >= 0 ? inner.slice(hashAt) : '';
+  let p = newPath;
+  if (/%[0-9a-f]{2}/i.test(inner)) p = newPath.split('/').map((s) => (s === '..' ? s : encodeURIComponent(s))).join('/');
+  if (wrapped || /[\s()<>]/.test(p)) return `<${p}${suffix}>`;
+  return p + suffix;
+}
+
+function resolveMdTarget(srcDir, target) {
+  const t = target.replace(/^<|>$/g, '').trim();
+  if (!t || t.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('//')) return null;
+  let clean;
+  try {
+    clean = decodeURIComponent(t.split(/[?#]/)[0]);
+  } catch {
+    clean = t.split(/[?#]/)[0];
+  }
+  clean = clean.replace(/\\/g, '/');
+  let base = srcDir;
+  if (clean.startsWith('/files/')) {
+    clean = clean.slice(7);
+    base = '';
+  } else if (clean.startsWith('/')) return null;
+  const out = [];
+  for (const s of (base ? base.split('/') : []).concat(clean.split('/'))) {
+    if (s === '..') {
+      if (!out.length) return null;
+      out.pop();
+    } else if (s && s !== '.') out.push(s);
+  }
+  return { rel: out.join('/'), files: t.startsWith('/files/') };
+}
+
+function writeLinkUpdate(rel, text) {
+  const full = path.join(ROOT, ...rel.split('/'));
+  try {
+    H.record(ROOT, rel, 'luar');
+  } catch {}
+  const out = text.replace(/^diubah:.*$/m, `diubah: ${formatDate(Date.now())}`);
+  const tmp = `${full}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, out, 'utf8');
+  fs.renameSync(tmp, full);
+  cache.delete(rel);
+  try {
+    H.record(ROOT, rel, 'app');
+  } catch {}
+}
+
+// Dipanggil SEBELUM file dipindah: catat siapa yang menautkan ke catatan ini.
+function prepareLinkUpdate(oldRel) {
+  try {
+    const g = getLinkGraph();
+    const me = g.index.get(oldRel.toLowerCase());
+    if (!me) return null;
+    const oldBase = wikiKey(noteBase(me.path));
+    const sameBase = g.notes.filter((n) => wikiKey(noteBase(n.path)) === oldBase).length;
+    return { oldRel: me.path, sources: [...(g.incoming.get(me.path) || new Map()).keys()], uniqueBase: sameBase === 1, known: new Set(g.index.keys()) };
+  } catch {
+    return null;
+  }
+}
+
+// Dipanggil SETELAH file dipindah/diganti nama: perbarui link di catatan lain dan link relatif di catatan itu sendiri.
+// Mengembalikan jumlah catatan yang diubah.
+function applyLinkUpdate(prep, newRel) {
+  if (!prep || prep.oldRel === newRel) return 0;
+  const { oldRel } = prep;
+  const g0 = prep.known || new Set(); // path catatan (huruf kecil) sebelum dipindah
+  const oldLower = oldRel.toLowerCase();
+  const oldBase = noteBase(oldRel);
+  const newBase = noteBase(newRel);
+  const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+  let count = 0;
+  for (const src of prep.sources) {
+    if (src.toLowerCase() === oldLower) continue;
+    const full = path.join(ROOT, ...src.split('/'));
+    let text;
+    try {
+      text = fs.readFileSync(full, 'utf8');
+    } catch {
+      continue;
+    }
+    const bom = text.charCodeAt(0) === 0xfeff;
+    if (bom) text = text.slice(1);
+    const srcDir = dirOf(src);
+    const out = rewriteLinkTargets(text, (kind, target) => {
+      if (kind === 'wiki') {
+        const name = target.replace(/\\/g, '/');
+        const hasMd = /\.md$/i.test(name);
+        if (name.includes('/')) {
+          const p = hasMd ? name : name + '.md';
+          let np = null;
+          if (p.toLowerCase() === oldLower) np = newRel;
+          else {
+            const r = resolveMdTarget(srcDir, p);
+            if (r && !r.files && r.rel.toLowerCase() === oldLower && !g0.has(p.toLowerCase())) np = relativeNotePath(srcDir, newRel);
+          }
+          if (!np) return null;
+          return hasMd ? np : np.replace(/\.md$/i, '');
+        }
+        if (wikiKey(name) !== wikiKey(oldBase) || oldBase === newBase) return null;
+        if (!prep.uniqueBase) return null; // nama ganda: tidak jelas catatan mana yang dimaksud
+        return hasMd ? newBase + '.md' : newBase;
+      }
+      const r = resolveMdTarget(srcDir, target);
+      if (!r || r.rel.toLowerCase() !== oldLower) return null;
+      if (r.files) return formatLinkTarget(target, '/files/' + newRel.split('/').map(encodeURIComponent).join('/'));
+      return formatLinkTarget(target, relativeNotePath(srcDir, newRel));
+    });
+    if (out !== null) {
+      writeLinkUpdate(src, out);
+      count++;
+    }
+  }
+  // Catatan yang pindah folder: link relatif di dalamnya dihitung ulang dari folder barunya.
+  const oldDir = dirOf(oldRel);
+  const newDir = dirOf(newRel);
+  if (oldDir.toLowerCase() !== newDir.toLowerCase()) {
+    const full = path.join(ROOT, ...newRel.split('/'));
+    try {
+      let text = fs.readFileSync(full, 'utf8');
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+      const ownAtt = (newDir ? newDir + '/' : '') + `${ATT}/${newBase}/`;
+      const exists = (rel) => fs.existsSync(path.join(ROOT, ...rel.split('/')));
+      const out = rewriteLinkTargets(text, (kind, target) => {
+        if (kind === 'wiki') {
+          // [[sub/nama]] yang relatif ke folder lama: tulis ulang jadi path lengkap dari akar folder catatan.
+          const name = target.replace(/\\/g, '/');
+          if (!name.includes('/')) return null;
+          const hasMd = /\.md$/i.test(name);
+          const wp = hasMd ? name : name + '.md';
+          if (exists(wp)) return null;
+          const r = resolveMdTarget(oldDir, wp);
+          if (!r || r.files || !r.rel) return null;
+          const targetRel = r.rel.toLowerCase() === oldLower ? newRel : r.rel;
+          if (!exists(targetRel)) return null;
+          const viaNew = resolveMdTarget(newDir, wp);
+          if (viaNew && viaNew.rel.toLowerCase() === targetRel.toLowerCase()) return null;
+          return hasMd ? targetRel : targetRel.replace(/\.md$/i, '');
+        }
+        const t = target.replace(/^<|>$/g, '').trim();
+        if (t.startsWith('/')) return null;
+        const r = resolveMdTarget(oldDir, target);
+        if (!r || !r.rel) return null;
+        // Lampiran ikut pindah bersama catatan: alamat _lampiran/<nama>/... tetap benar.
+        const viaNew = resolveMdTarget(newDir, target);
+        if (viaNew && viaNew.rel.toLowerCase().startsWith(ownAtt.toLowerCase())) return null;
+        const targetRel = r.rel.toLowerCase() === oldLower ? newRel : r.rel;
+        if (!fs.existsSync(path.join(ROOT, ...targetRel.split('/')))) return null;
+        const np = relativeNotePath(newDir, targetRel);
+        return viaNew && viaNew.rel.toLowerCase() === targetRel.toLowerCase() ? null : formatLinkTarget(target, np);
+      });
+      if (out !== null) {
+        writeLinkUpdate(newRel, out);
+        count++;
+      }
+    } catch {}
+  }
+  linkGraphCache = null;
+  return count;
 }
 
 // ---------- Dashboard: statistik folder catatan, hanya dihitung saat pengguna menekan "Scan" ----------
@@ -3094,6 +3460,7 @@ const STATIC_FILES = {
   '/recordings.css': ['recordings.css', 'text/css; charset=utf-8'],
   '/dashboard.js': ['dashboard.js', 'application/javascript; charset=utf-8'],
   '/dashboard.css': ['dashboard.css', 'text/css; charset=utf-8'],
+  '/graph.js': ['graph.js', 'application/javascript; charset=utf-8'],
   '/pwa.js': ['pwa.js', 'application/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/favicon-cepat.svg': ['favicon-cepat.svg', 'image/svg+xml'],
@@ -3829,6 +4196,18 @@ const server = http.createServer((req, res) => {
         current = fs.readFileSync(full, 'utf8');
       } catch {}
       return sendJson(res, 200, { id: url.searchParams.get('id'), content, current });
+    }
+
+    if (p === '/api/links') {
+      const rel = url.searchParams.get('path') || '';
+      if (!resolveNote(rel)) return sendJson(res, 400, { error: 'Path tidak valid' });
+      const data = linksForNote(rel);
+      if (!data) return sendJson(res, 404, { error: 'Catatan tidak ditemukan' });
+      return sendJson(res, 200, data);
+    }
+
+    if (p === '/api/graph') {
+      return sendJson(res, 200, graphData());
     }
 
     if (p === '/api/note') {

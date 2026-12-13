@@ -80,6 +80,7 @@
     zoomIn: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     zoomOut: '<path d="M5 12h14"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    graph: '<circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="12" cy="13" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m7.2 7.2 3 3.8M17 6.6l-3.4 4.6M10.2 14.6l-2.6 2.8M14 14.6l2.4 2.6"/>',
     plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
   };
   const icon = (name, cls = '') =>
@@ -119,6 +120,7 @@
   let activeViewerCleanup = null; // pembersih penampil lampiran aktif saat pindah halaman
   let pendingScroll = null; // posisi scroll yang dipulihkan saat kembali/maju
   let pendingJump = null; // {path, terms}: setelah catatan dibuka dari pencarian, loncat ke kata yang dicari
+  let pendingHeading = null; // {path, anchor}: setelah catatan dibuka dari [[catatan#judul]], loncat ke judul itu
   let pendingEdit = null; // path catatan baru yang langsung dibuka di editor
   let authInfo = { auth: false, user: null, role: 'admin', readOnly: false };
   const isReadOnly = () => !!authInfo.readOnly;
@@ -990,6 +992,10 @@
       if (typeof window.renderDashboardPage === 'function') window.renderDashboardPage();
       return;
     }
+    if (currentPath === '_graph' || currentPath.startsWith('_graph/')) {
+      if (typeof window.renderGraphPage === 'function') await window.renderGraphPage(currentPath.slice('_graph/'.length));
+      return;
+    }
     if (currentPath === '_published') {
       await renderPublishedPage();
       return;
@@ -1137,6 +1143,14 @@
     }
     if (currentPath === '_dashboard') {
       el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Dashboard</span>`;
+      return;
+    }
+    if (currentPath === '_graph' || currentPath.startsWith('_graph/')) {
+      const focus = currentPath.slice('_graph/'.length);
+      const fnode = focus ? nodeIndex.get(focus) : null;
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span>${
+        focus ? `<a href="#/_graph">Graph</a><span class="sep">${icon('chevron')}</span><span class="current">${esc(fnode ? fnode.title || focus : focus)}</span>` : '<span class="current">Graph</span>'
+      }`;
       return;
     }
     if (currentPath === '_published') {
@@ -2395,7 +2409,7 @@
     const copyLinkBtnHtml = `<div class="menu-wrap link-pop-wrap"><div class="link-btn-group"><button type="button" class="pub-ind-pill" id="link-pub-ind" hidden title="Halaman ini dipublish ke publik (tanpa login). Klik untuk kelola."><span class="pub-ind-dot"></span><span>Publik</span></button><button type="button" class="btn btn-ghost btn-icon btn-sm" id="copy-link-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Bagikan / salin link catatan" title="Bagikan / salin link catatan">${icon('link')}</button></div><div class="link-pop" id="link-pop" role="dialog" aria-label="Bagikan link catatan" hidden></div></div>`;
     const renameMenuHtml = ro || isLockedPath(node.path) ? '' : `<button type="button" role="menuitem" class="with-icon" id="rename-btn">${icon('pencil')}<span>Ganti nama file</span></button><button type="button" role="menuitem" class="with-icon" id="move-btn">${icon('move')}<span>Pindahkan</span></button><div class="menu-sep"></div>`;
     const deleteMenuHtml = ro || isLockedPath(node.path) ? '' : `<div class="menu-sep"></div><button type="button" role="menuitem" class="with-icon danger" id="delete-btn">${icon('trash')}<span>Hapus</span></button>`;
-    el.content.innerHTML = `<article class="note-view"><div class="note-meta">${badgesFor(node.path, data.lingkungan)}<span class="muted">Dibuat ${esc(fmt(data.created ?? data.mtime))}</span><span class="muted">·</span><span class="muted">Diubah ${esc(fmt(data.modified ?? data.mtime))}</span>${data.hasMeta ? '' : '<span class="badge badge-outline" title="File ini belum punya dibuat/diubah di bagian atas. Tanggal diambil dari file.">Tanpa metadata</span>'}<span class="spacer"></span><div class="note-actions">${bmBtnHtml}${copyLinkBtnHtml}${editBtnHtml}<div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi catatan" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" id="copy-link-menu-btn">${icon('link')}<span>Salin link</span></button><button type="button" role="menuitem" class="with-icon" id="history-btn">${icon('history')}<span>Riwayat</span></button><div class="menu-sep"></div>${renameMenuHtml}<div class="menu-label">Ekspor</div><button type="button" role="menuitem" class="with-icon" data-export="md">${icon('download')}<span>Markdown</span><small>.md</small></button><button type="button" role="menuitem" class="with-icon" data-export="html">${icon('download')}<span>HTML</span><small>.html</small></button><button type="button" role="menuitem" class="with-icon" data-export="pdf">${icon('download')}<span>PDF</span><small>.pdf</small></button><button type="button" role="menuitem" class="with-icon" data-export="docx">${icon('download')}<span>Word</span><small>.docx</small></button>${deleteMenuHtml}</div></div></div></div>${summaryHtml(data)}${tagsHtml(data.tag)}<div class="prose" id="prose">${data.html}</div></article>`;
+    el.content.innerHTML = `<article class="note-view"><div class="note-meta">${badgesFor(node.path, data.lingkungan)}<span class="muted">Dibuat ${esc(fmt(data.created ?? data.mtime))}</span><span class="muted">·</span><span class="muted">Diubah ${esc(fmt(data.modified ?? data.mtime))}</span>${data.hasMeta ? '' : '<span class="badge badge-outline" title="File ini belum punya dibuat/diubah di bagian atas. Tanggal diambil dari file.">Tanpa metadata</span>'}<span class="spacer"></span><div class="note-actions">${bmBtnHtml}${copyLinkBtnHtml}${editBtnHtml}<div class="menu-wrap"><button type="button" class="btn btn-ghost btn-icon btn-sm" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi catatan" title="Aksi">${icon('more')}</button><div class="menu" id="more-menu" role="menu" hidden><button type="button" role="menuitem" class="with-icon" id="copy-link-menu-btn">${icon('link')}<span>Salin link</span></button><button type="button" role="menuitem" class="with-icon" id="history-btn">${icon('history')}<span>Riwayat</span></button><div class="menu-sep"></div>${renameMenuHtml}<div class="menu-label">Ekspor</div><button type="button" role="menuitem" class="with-icon" data-export="md">${icon('download')}<span>Markdown</span><small>.md</small></button><button type="button" role="menuitem" class="with-icon" data-export="html">${icon('download')}<span>HTML</span><small>.html</small></button><button type="button" role="menuitem" class="with-icon" data-export="pdf">${icon('download')}<span>PDF</span><small>.pdf</small></button><button type="button" role="menuitem" class="with-icon" data-export="docx">${icon('download')}<span>Word</span><small>.docx</small></button>${deleteMenuHtml}</div></div></div></div>${summaryHtml(data)}${tagsHtml(data.tag)}<div class="prose" id="prose">${data.html}</div><section class="note-links" id="note-links" hidden></section></article>`;
     if (window.gsap) {
       gsap.fromTo('#content > article', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out' });
     }
@@ -2417,6 +2431,14 @@
         if (currentPath === node.path) jumpToTerms($('#prose'), t);
       }, 80);
     }
+    if (pendingHeading && pendingHeading.path === node.path) {
+      const anchor = pendingHeading.anchor;
+      pendingHeading = null;
+      setTimeout(() => {
+        if (currentPath === node.path) scrollToHeading($('#prose'), anchor);
+      }, 80);
+    }
+    loadNoteLinks(node.path);
     const editBtnEl = $('#edit-btn');
     if (editBtnEl) {
       editBtnEl.addEventListener('click', async () => {
@@ -2443,6 +2465,50 @@
       pendingEdit = null;
       if (!ro) startEditing(node.path, data);
     }
+  }
+
+  // Panel di bawah catatan: backlink (catatan lain yang menautkan ke sini), link keluar, dan mention tanpa link.
+  const NL_OPEN_DEFAULT = { back: true, out: false, unlinked: false };
+  const nlOpenState = () => {
+    try {
+      return { ...NL_OPEN_DEFAULT, ...JSON.parse(store.get('noteLinksOpen', '{}')) };
+    } catch {
+      return { ...NL_OPEN_DEFAULT };
+    }
+  };
+  async function loadNoteLinks(notePath) {
+    const box = $('#note-links');
+    if (!box) return;
+    let d;
+    try {
+      d = await fetchJson('/api/links?path=' + encodeURIComponent(notePath));
+    } catch {
+      return;
+    }
+    if (currentPath !== notePath || !box.isConnected) return;
+    const open = nlOpenState();
+    const trimCtx = (s) => (s.length > 220 ? s.slice(0, 220).trimEnd() + '…' : s);
+    const item = (n, withCtx) =>
+      `<li><a class="nl-item" href="${hashFor(n.path)}"><span class="nl-title">${icon('file')}<span>${esc(n.title)}</span></span><span class="nl-path">${esc(n.path)}</span>${
+        withCtx && n.context && n.context.length ? n.context.map((c) => `<span class="nl-ctx">${esc(trimCtx(c))}</span>`).join('') : ''
+      }</a></li>`;
+    const sec = (key, label, list, withCtx, empty) =>
+      `<details class="nl-sec" data-key="${key}"${open[key] ? ' open' : ''}><summary><span class="nl-chev">${icon('chevron')}</span><span>${label}</span><span class="nl-count">${list.length}</span></summary>${
+        list.length ? `<ul class="nl-list">${list.map((n) => item(n, withCtx)).join('')}</ul>` : `<p class="muted nl-empty">${empty}</p>`
+      }</details>`;
+    box.innerHTML =
+      `<div class="nl-head"><span class="nl-heading">${icon('link')}<span>Hubungan catatan</span></span><a class="btn btn-ghost btn-sm" href="${hashFor('_graph/' + notePath)}" title="Lihat catatan ini di graph">${icon('graph')}<span>Lihat di graph</span></a></div>` +
+      sec('back', 'Backlink', d.backlinks, true, 'Belum ada catatan lain yang menautkan ke sini.') +
+      sec('out', 'Link keluar', d.outgoing, false, 'Catatan ini belum menautkan ke catatan lain.') +
+      sec('unlinked', 'Mention tanpa link', d.unlinked, true, 'Tidak ada catatan lain yang menyebut judul/nama catatan ini.');
+    box.hidden = false;
+    box.querySelectorAll('details.nl-sec').forEach((det) =>
+      det.addEventListener('toggle', () => {
+        const cur = nlOpenState();
+        cur[det.dataset.key] = det.open;
+        store.set('noteLinksOpen', JSON.stringify(cur));
+      }),
+    );
   }
 
   function setupLinkPopover(notePath) {
@@ -4022,9 +4088,39 @@
       }
     });
 
+    // [[wikilink]]: dicocokkan ke catatan (nama file, tanpa beda huruf besar/kecil; spasi = tanda hubung).
+    root.querySelectorAll('a.wikilink[data-wiki]').forEach((a) => {
+      const target = a.dataset.wiki || '';
+      const anchor = a.dataset.wikiAnchor || '';
+      if (!target) {
+        // [[#judul]]: lompat ke judul di catatan ini.
+        a.title = 'Ke bagian: ' + anchor;
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          scrollToHeading(root, anchor);
+        });
+        return;
+      }
+      const hits = resolveWikiTarget(target, notePath);
+      if (hits.length) {
+        a.setAttribute('href', hashFor(hits[0]));
+        a.title = hits.length > 1 ? `${hits[0]} (ada ${hits.length} catatan dengan nama ini)` : hits[0];
+        if (anchor) a.addEventListener('click', () => (pendingHeading = { path: hits[0], anchor }));
+      } else {
+        a.classList.add('wikilink-missing');
+        a.title = isReadOnly() ? 'Catatan belum ada' : 'Catatan belum ada · klik untuk membuat';
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          if (isReadOnly()) return toast('Catatan "' + target + '" belum ada');
+          const dir = target.includes('/') ? target.slice(0, target.lastIndexOf('/')) : notePath.includes('/') ? notePath.slice(0, notePath.lastIndexOf('/')) : '';
+          actionNewNote(dir, target.split('/').pop().replace(/\.md$/i, ''));
+        });
+      }
+    });
+
     // Tautan: eksternal dibuka di tab baru, relatif ke .md diarahkan ke dalam aplikasi.
     const baseDir = notePath.includes('/') ? notePath.slice(0, notePath.lastIndexOf('/')) : '';
-    root.querySelectorAll('a[href]').forEach((a) => {
+    root.querySelectorAll('a[href]:not(.wikilink)').forEach((a) => {
       const href = a.getAttribute('href');
       if (/^https?:\/\//i.test(href)) {
         a.target = '_blank';
@@ -4064,6 +4160,49 @@
     });
   }
 
+  // Bentuk pembanding nama wikilink (sama dengan wikiKey di server.js).
+  const wikiKey = (s) => String(s).toLowerCase().replace(/\.md$/i, '').trim().replace(/[\s_]+/g, '-');
+  function allNotePaths() {
+    const out = [];
+    for (const [p, n] of nodeIndex) if (n && n.type === 'file') out.push(p);
+    return out;
+  }
+  // Catatan yang cocok dengan target wikilink. Jika ada beberapa, yang satu folder/terdekat dengan catatan asal didahulukan.
+  function resolveWikiTarget(target, fromPath = '') {
+    const name = String(target).replace(/\\/g, '/').trim();
+    const paths = allNotePaths();
+    if (name.includes('/')) {
+      const wp = /\.md$/i.test(name) ? name : name + '.md';
+      const want = wp.toLowerCase();
+      const exact = paths.filter((p) => p.toLowerCase() === want);
+      if (exact.length) return exact;
+      // Relatif ke folder catatan asal ([[sub/nama]] atau [[../lain/nama]]).
+      const out = [];
+      for (const s of (fromPath.includes('/') ? fromPath.slice(0, fromPath.lastIndexOf('/')).split('/') : []).concat(wp.split('/'))) {
+        if (s === '..') out.pop();
+        else if (s && s !== '.') out.push(s);
+      }
+      const rel = out.join('/').toLowerCase();
+      return paths.filter((p) => p.toLowerCase() === rel);
+    }
+    const key = wikiKey(name);
+    const hits = paths.filter((p) => wikiKey(p.split('/').pop()) === key);
+    const fromParts = fromPath.split('/');
+    const common = (p) => {
+      const s = p.split('/');
+      let i = 0;
+      while (i < s.length - 1 && i < fromParts.length - 1 && s[i] === fromParts[i]) i++;
+      return i;
+    };
+    return hits.sort((a, b) => common(b) - common(a) || a.localeCompare(b, 'id'));
+  }
+  function scrollToHeading(root, anchor) {
+    const want = wikiKey(anchor);
+    const h = [...root.querySelectorAll('h1,h2,h3,h4,h5,h6')].find((x) => wikiKey(x.textContent) === want || x.textContent.trim().toLowerCase().includes(anchor.toLowerCase()));
+    if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else toast('Bagian "' + anchor + '" tidak ditemukan');
+  }
+
   // file:///D:/Rasimin/ArcaNoe/smbci/akses/x.md -> smbci/akses/x.md (bagian ujung path yang cocok dengan catatan).
   function notePathFromFile(href) {
     let p;
@@ -4091,6 +4230,7 @@
   }
 
   function stopEditing() {
+    wikiAcClose();
     if (editing) {
       clearTimeout(editing.timer);
       try {
@@ -4214,6 +4354,176 @@
     return '/files/' + out.map(encodeURIComponent).join('/');
   }
 
+  // ---------- Autocomplete [[wikilink]] di editor (visual & raw) ----------
+  // Bekerja di level DOM (contenteditable) sehingga tidak perlu build ulang editor.js / editor-visual.js.
+  // Ketik [[ lalu sebagian judul/nama file: pilih dengan panah + Enter/Tab, Esc untuk menutup.
+  const wikiAc = { pop: null, items: [], active: 0, query: '', box: null };
+  function wikiAcClose() {
+    if (wikiAc.pop) wikiAc.pop.hidden = true;
+    wikiAc.items = [];
+    wikiAc.box = null;
+  }
+  function wikiAcContext(box) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed || !box.contains(sel.anchorNode)) return null;
+    const anchorEl = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    const block = anchorEl && anchorEl.closest('.cm-line, p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote, [contenteditable="true"]');
+    if (!block || !box.contains(block)) return null;
+    const r = document.createRange();
+    try {
+      r.setStart(block, 0);
+      r.setEnd(sel.anchorNode, sel.anchorOffset);
+    } catch {
+      return null;
+    }
+    const before = r.toString();
+    const m = before.match(/\[\[([^\[\]\n|#]{0,60})$/);
+    if (!m) return null;
+    const caret = sel.getRangeAt(0).cloneRange();
+    let rect = caret.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height && !rect.left)) {
+      const rs = caret.getClientRects();
+      rect = rs.length ? rs[0] : anchorEl.getBoundingClientRect();
+    }
+    return { query: m[1], rect };
+  }
+  function wikiAcCandidates(query) {
+    const from = editing ? editing.path : '';
+    const fromDir = from.includes('/') ? from.slice(0, from.lastIndexOf('/')) : '';
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const out = [];
+    for (const [p, n] of nodeIndex) {
+      if (!n || n.type !== 'file' || p === from) continue;
+      const base = p.split('/').pop().replace(/\.md$/i, '');
+      const title = n.title || base;
+      const hay = (title + ' ' + base + ' ' + p).toLowerCase();
+      if (terms.some((t) => !hay.includes(t))) continue;
+      let score = 0;
+      const q = query.toLowerCase().trim();
+      if (q) {
+        if (base.toLowerCase() === wikiKey(q) || title.toLowerCase() === q) score += 100;
+        if (base.toLowerCase().startsWith(wikiKey(q)) || title.toLowerCase().startsWith(q)) score += 40;
+      }
+      if (fromDir && p.startsWith(fromDir + '/')) score += 15;
+      score -= p.split('/').length;
+      out.push({ path: p, title, base, score, mtime: n.mtime || 0 });
+    }
+    out.sort((a, b) => b.score - a.score || (q0(query) ? a.title.localeCompare(b.title, 'id') : b.mtime - a.mtime));
+    return out.slice(0, 8);
+  }
+  const q0 = (q) => !!q.trim();
+  function wikiAcLinkName(item) {
+    const key = wikiKey(item.base);
+    let dup = 0;
+    for (const [p, n] of nodeIndex) if (n && n.type === 'file' && wikiKey(p.split('/').pop()) === key) dup++;
+    return dup > 1 ? item.path.replace(/\.md$/i, '') : item.base;
+  }
+  function wikiAcRender() {
+    const pop = wikiAc.pop;
+    if (!wikiAc.items.length) {
+      pop.innerHTML = `<div class="wac-empty">${wikiAc.query ? 'Tidak ada catatan yang cocok' : 'Ketik judul catatan…'}</div>`;
+      return;
+    }
+    pop.innerHTML = wikiAc.items
+      .map(
+        (it, i) =>
+          `<div class="wac-item${i === wikiAc.active ? ' active' : ''}" role="option" data-i="${i}" aria-selected="${i === wikiAc.active}"><span class="wac-title">${esc(it.title)}</span><span class="wac-path">${esc(it.path)}</span></div>`,
+      )
+      .join('');
+  }
+  function wikiAcUpdate(box) {
+    const ctx = wikiAcContext(box);
+    if (!ctx) return wikiAcClose();
+    if (!wikiAc.pop) {
+      wikiAc.pop = document.createElement('div');
+      wikiAc.pop.className = 'wiki-ac';
+      wikiAc.pop.setAttribute('role', 'listbox');
+      wikiAc.pop.hidden = true;
+      document.body.appendChild(wikiAc.pop);
+      wikiAc.pop.addEventListener('mousedown', (e) => {
+        e.preventDefault(); // jangan ambil fokus dari editor
+        const it = e.target.closest('.wac-item');
+        if (it) wikiAcAccept(+it.dataset.i);
+      });
+    }
+    if (ctx.query !== wikiAc.query || wikiAc.box !== box || wikiAc.pop.hidden) wikiAc.active = 0;
+    wikiAc.box = box;
+    wikiAc.query = ctx.query;
+    wikiAc.items = wikiAcCandidates(ctx.query);
+    wikiAcRender();
+    const pop = wikiAc.pop;
+    pop.hidden = false;
+    const w = Math.min(380, window.innerWidth - 16);
+    pop.style.width = w + 'px';
+    const left = Math.max(8, Math.min(ctx.rect.left, window.innerWidth - w - 8));
+    const below = ctx.rect.bottom + 6;
+    const h = pop.offsetHeight;
+    const top = below + h > window.innerHeight - 8 && ctx.rect.top - h - 6 > 8 ? ctx.rect.top - h - 6 : below;
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  }
+  function wikiAcAccept(i) {
+    const it = wikiAc.items[i];
+    const box = wikiAc.box;
+    if (!it || !box) return wikiAcClose();
+    const sel = window.getSelection();
+    for (let k = 0; k < wikiAc.query.length; k++) sel.modify('extend', 'backward', 'character');
+    // Jika sesudah kursor sudah ada "]]", jangan ditambah lagi.
+    let after = '';
+    try {
+      const focus = sel.focusNode;
+      const rr = sel.getRangeAt(0);
+      if (rr.endContainer.nodeType === 3) after = rr.endContainer.textContent.slice(rr.endOffset, rr.endOffset + 2);
+      else if (focus && focus.nodeType === 3) after = focus.textContent.slice(sel.focusOffset, sel.focusOffset + 2);
+    } catch {}
+    const text = wikiAcLinkName(it) + (after === ']]' ? '' : ']]');
+    document.execCommand('insertText', false, text);
+    wikiAcClose();
+  }
+  function attachWikiAutocomplete(box) {
+    if (!box || box.dataset.wikiAc) return;
+    box.dataset.wikiAc = '1';
+    const later = () => requestAnimationFrame(() => requestAnimationFrame(() => wikiAcUpdate(box)));
+    // Editor visual (Lexical) membatalkan event input bawaan, jadi dipicu juga dari beforeinput dan keyup.
+    box.addEventListener('input', later);
+    box.addEventListener('beforeinput', later);
+    box.addEventListener('keyup', (e) => {
+      if (!['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) later();
+    });
+    box.addEventListener('click', () => (wikiAc.box === box ? later() : null));
+    box.addEventListener(
+      'keydown',
+      (e) => {
+        if (!wikiAc.pop || wikiAc.pop.hidden || wikiAc.box !== box) return;
+        const n = wikiAc.items.length;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          if (!n) return;
+          e.preventDefault();
+          e.stopPropagation();
+          wikiAc.active = (wikiAc.active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+          wikiAcRender();
+          wikiAc.pop.querySelector('.wac-item.active')?.scrollIntoView({ block: 'nearest' });
+        } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (!n) return wikiAcClose();
+          e.preventDefault();
+          e.stopPropagation();
+          wikiAcAccept(wikiAc.active);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          wikiAcClose();
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+          later();
+        }
+      },
+      true,
+    );
+    box.addEventListener('focusout', () => setTimeout(() => {
+      if (wikiAc.box === box && !box.contains(document.activeElement)) wikiAcClose();
+    }, 120));
+  }
+  window.addEventListener('scroll', () => wikiAc.pop && !wikiAc.pop.hidden && wikiAc.box && wikiAcUpdate(wikiAc.box), true);
+
   // Pasang editor sesuai mode: visual (MDXEditor) atau raw (CodeMirror). Isi catatan dibawa lewat `text`.
   function mountEditor(mode, text) {
     const st = editing;
@@ -4234,6 +4544,7 @@
       const box = $('#visual');
       box.innerHTML = '';
       st.visual = true;
+      attachWikiAutocomplete(box);
       const vis = window.NoteEditorVisual.create(box, text, {
         ...common,
         resolveImage: resolveImageSrc,
@@ -4285,6 +4596,7 @@
       const box = $('#editor');
       box.innerHTML = '';
       st.visual = false;
+      attachWikiAutocomplete(box);
       st.editor = window.NoteEditor.create(box, text, common);
       bindScroll();
     }
@@ -5211,7 +5523,7 @@
     return false;
   }
 
-  async function actionNewNote(folder = contextDir()) {
+  async function actionNewNote(folder = contextDir(), presetTitle = '') {
     if (isSystemPath(folder)) return toast(`Catatan baru tidak bisa dibuat di folder sistem "${SYSTEM_DIR}".`);
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
@@ -5222,7 +5534,7 @@
       description: 'File .md dibuat dengan metadata dibuat dan diubah otomatis.',
       fields: [
         { name: 'folder', label: 'Folder', type: 'folder', value: folder },
-        { name: 'title', label: 'Judul', placeholder: 'Contoh: Akses database UAT' },
+        { name: 'title', label: 'Judul', placeholder: 'Contoh: Akses database UAT', value: presetTitle },
       ],
       confirmLabel: 'Buat catatan',
     });
@@ -5613,7 +5925,7 @@
     const v = await modal({
       title: isFile ? 'Ganti nama file' : 'Ganti nama folder',
       description: isFile
-        ? 'Nama otomatis ditulis huruf kecil dengan tanda hubung, sesuai standar. Lampiran ikut diganti namanya.'
+        ? 'Nama otomatis ditulis huruf kecil dengan tanda hubung, sesuai standar. Lampiran ikut diganti namanya, link di catatan lain ikut diperbarui.'
         : 'Nama otomatis ditulis huruf kecil dengan tanda hubung, sesuai standar. Catatan di dalamnya ikut pindah.',
       fields: [{ name: 'name', label: isFile ? 'Nama file (tanpa .md)' : 'Nama folder', value: isFile ? node.name.replace(/\.md$/i, '') : node.name }],
       confirmLabel: 'Simpan',
@@ -5632,7 +5944,7 @@
     store.set('collapsed', JSON.stringify([...collapsed]));
     const viewing = currentPath === p || currentPath.startsWith(p + '/');
     await loadTree();
-    toast((isFile ? 'File' : 'Folder') + ' diganti namanya menjadi ' + r.path.split('/').pop());
+    toast((isFile ? 'File' : 'Folder') + ' diganti namanya menjadi ' + r.path.split('/').pop() + linksUpdatedText(r));
     if (viewing) location.hash = hashFor(remap(currentPath));
     else route();
   }
@@ -5908,6 +6220,8 @@
     }
   });
 
+  const linksUpdatedText = (r) => (r && r.linksUpdated > 0 ? ` · link di ${r.linksUpdated} catatan diperbarui` : '');
+
   async function actionMove(from, toFolder, newName, isUndo = false) {
     if (isReadOnly()) {
       toast('Mode baca saja (guest)');
@@ -5931,11 +6245,11 @@
     const viewing = currentPath === from || currentPath.startsWith(from + '/');
     await loadTree();
     if (isUndo) {
-      toast('Pemindahan dibatalkan, kembali ke ' + (toFolder || 'ArcaNoe (utama)'));
+      toast('Pemindahan dibatalkan, kembali ke ' + (toFolder || 'ArcaNoe (utama)') + linksUpdatedText(r));
     } else {
       const oldName = from.split('/').pop();
       const renamed = r.path.split('/').pop() !== oldName;
-      toast('Dipindahkan ke ' + (toFolder || 'ArcaNoe (utama)'), {
+      toast('Dipindahkan ke ' + (toFolder || 'ArcaNoe (utama)') + linksUpdatedText(r), {
         action: {
           label: 'Undo',
           icon: 'undo',
@@ -5992,6 +6306,10 @@
   $('#menu-dashboard').innerHTML = icon('chart') + '<span>Dashboard</span><small>statistik</small>';
   $('#menu-dashboard').addEventListener('click', () => {
     location.hash = '#/_dashboard';
+  });
+  $('#menu-graph').innerHTML = icon('graph') + '<span>Graph</span><small>peta link</small>';
+  $('#menu-graph').addEventListener('click', () => {
+    location.hash = '#/_graph';
   });
   $('#menu-bookmarks').innerHTML = icon('bookmark') + '<span>Bookmark</span><small>favorit</small>';
   $('#menu-bookmarks').addEventListener('click', () => {

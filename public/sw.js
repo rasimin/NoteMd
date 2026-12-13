@@ -1,5 +1,5 @@
 /* ArcaNoe Service Worker - Progressive Web App */
-const CACHE_NAME = 'ai-note-v5';
+const CACHE_NAME = 'ai-note-v6';
 
 const STATIC_ASSETS = [
   '/',
@@ -11,6 +11,7 @@ const STATIC_ASSETS = [
   '/recordings.js',
   '/dashboard.css',
   '/dashboard.js',
+  '/graph.js',
   '/pwa.js',
   '/editor.js',
   '/editor-visual.js',
