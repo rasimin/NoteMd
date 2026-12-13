@@ -15,6 +15,9 @@
 //   node ../APP/cari.js --ringkas-client victoria    ringkasan cepat 1 client (koneksi DB, pengetahuan, AutoCreateAI, issue)
 //   node ../APP/cari.js "kata1 kata2" --any          cocokkan salah satu kata (OR) langsung sejak awal
 //   node ../APP/cari.js "kata" --maks 5              jumlah hasil (bawaan 8)
+//   node ../APP/cari.js "kata" --singkat             satu baris per hasil (path | judul | diubah), paling hemat
+//   node ../APP/cari.js "kata" --baca                cari + langsung cetak bagian paling cocok dari hasil teratas
+//   node ../APP/cari.js --lanjut "kata"              status terakhir sebuah issue (bagian "Status terakhir"), untuk melanjutkan kerja
 const lib = require('./notes-lib');
 
 const args = process.argv.slice(2);
@@ -25,13 +28,15 @@ for (let i = 0; i < args.length; i++) {
   if (a === '--daftar') opt.daftar = true;
   else if (a === '--daftar-folder') opt.daftarFolder = true;
   else if (a === '--any') opt.any = true;
-  else if (['--client', '--env', '--tag', '--maks', '--folder', '--diubah', '--dibuat', '--ringkas-client'].includes(a)) opt[a.slice(2)] = args[++i];
+  else if (a === '--singkat') opt.singkat = true;
+  else if (a === '--baca') opt.baca = true;
+  else if (['--client', '--env', '--tag', '--maks', '--folder', '--diubah', '--dibuat', '--ringkas-client', '--lanjut'].includes(a)) opt[a.slice(2)] = args[++i];
   else if (a === '-h' || a === '--help') opt.help = true;
   else words.push(a);
 }
 
 if (opt.help) {
-  console.log('Pemakaian: node ../APP/cari.js "kata kunci" [--any] [--client x] [--folder a/b] [--env prod|uat|local] [--tag x] [--diubah T] [--dibuat T] [--maks N]\n           node ../APP/cari.js --daftar [--client x] [--folder a/b]\n           node ../APP/cari.js --daftar-folder [--client x]\n           node ../APP/cari.js --ringkas-client <client>\n  T = 2026-10-29 | 2026-10-25..2026-10-30 | 2026-10 | hari-ini | kemarin | minggu-ini | minggu-lalu | bulan-ini | 7-hari');
+  console.log('Pemakaian: node ../APP/cari.js "kata kunci" [--any] [--client x] [--folder a/b] [--env prod|uat|local] [--tag x] [--diubah T] [--dibuat T] [--maks N] [--singkat] [--baca]\n           node ../APP/cari.js --lanjut "kata issue"\n           node ../APP/cari.js --daftar [--client x] [--folder a/b]\n           node ../APP/cari.js --daftar-folder [--client x]\n           node ../APP/cari.js --ringkas-client <client>\n  T = 2026-10-29 | 2026-10-25..2026-10-30 | 2026-10 | hari-ini | kemarin | minggu-ini | minggu-lalu | bulan-ini | 7-hari');
   process.exit(0);
 }
 
@@ -150,6 +155,53 @@ if (opt['ringkas-client']) {
   process.exit(0);
 }
 
+// Bagian dengan istilah pencarian terbanyak (judul dihitung dua kali). Catatan pendek dicetak utuh.
+function bagianTerbaik(n, terms, lim = 3500) {
+  const body = n.text.replace(/^\s*\n/, '');
+  if (body.length <= lim) return { judul: '(seluruh catatan)', text: body };
+  const { lines, heads } = lib.outline(body);
+  let best = null;
+  for (const h of heads) {
+    // hanya isi langsung bagian itu (sampai judul berikutnya apa pun levelnya) agar bagian induk tidak selalu menang
+    const k = heads.indexOf(h);
+    const end = k + 1 < heads.length ? heads[k + 1].line : lines.length;
+    const t = lines.slice(h.line, end).join('\n').toLowerCase();
+    const score = terms.reduce((s, w) => s + (t.split(w).length - 1) + (h.text.toLowerCase().includes(w) ? 2 : 0), 0);
+    if (score > 0 && (!best || score > best.score)) best = { score, h };
+  }
+  if (!best) return { judul: '(awal catatan)', text: body.slice(0, lim) + (body.length > lim ? '\n[... dipotong]' : '') };
+  let text = lines.slice(best.h.line, best.h.end).join('\n').replace(/\s+$/, '');
+  if (text.length > lim) text = text.slice(0, lim) + `\n[... dipotong; baca: node ../APP/baca.js "${n.path}" --bagian "${best.h.text}" --maks ${text.length}]`;
+  return { judul: best.h.text, text };
+}
+
+if (opt.lanjut) {
+  const kata = String(opt.lanjut).toLowerCase().split(/\s+/).filter(Boolean);
+  const issues = notes
+    .filter((n) => /(^|\/)issue\//i.test(n.path) && inScope(n))
+    .map((n) => ({ n, s: kata.filter((w) => (n.path + ' ' + n.title + ' ' + n.tags.join(' ')).toLowerCase().includes(w)).length }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || b.n.modified - a.n.modified);
+  if (!issues.length) {
+    console.log(`Tidak ada catatan issue yang cocok dengan "${opt.lanjut}". Cari biasa: node ../APP/cari.js "${opt.lanjut}"`);
+    process.exit(0);
+  }
+  const n = issues[0].n;
+  const body = n.text.replace(/^\s*\n/, '');
+  const st = lib.section(body, 'status terakhir') || lib.section(body, 'status');
+  console.log(`# ${n.title}\npath: ${n.path}  (diubah ${day(n.modified)})`);
+  if (n.summary) console.log(`ringkasan: ${one(n.summary, 300)}`);
+  console.log('---');
+  if (st) console.log(st.text.length > 4000 ? st.text.slice(0, 4000) + '\n[... dipotong]' : st.text);
+  else {
+    console.log('(belum ada bagian "## Status terakhir"; daftar judul:)');
+    for (const h of lib.outline(body).heads) console.log(`${'  '.repeat(h.level - 1)}${'#'.repeat(h.level)} ${h.text}  (${h.chars} kar.)`);
+  }
+  const lain = issues.slice(1, 4).map((x) => x.n.path);
+  if (lain.length) console.log(`\nIssue lain yang cocok: ${lain.join(' ; ')}`);
+  process.exit(0);
+}
+
 const q = words.join(' ');
 if (!q && !opt.tag && !diubah && !dibuat && !folder) {
   console.log('Isi kata kunci, atau pakai --tag / --folder / --diubah / --dibuat / --daftar / --ringkas-client. Bantuan: node ../APP/cari.js --help');
@@ -172,6 +224,10 @@ if (!results.length) {
   console.log(`Tidak ada hasil${q ? ' untuk "' + q + '"' : ''}${f ? ' (' + f + ')' : ''}. Coba kata lain atau longgarkan filter, atau: node ../APP/cari.js --daftar`);
   process.exit(0);
 }
+if (opt.singkat) {
+  console.log(`${results.length}${total > results.length ? ' dari ' + total : ''} hasil`);
+  results.forEach((r) => console.log(`${r.path} | ${one(r.title, 90)} | ${day(r.modified)}${r.inAtt ? ' | di lampiran ' + r.inAtt : ''}`));
+} else {
 console.log(`${total > results.length ? `${results.length} dari ${total}` : results.length} hasil${total > results.length ? ' (tambah --maks N untuk lebih banyak, maks 30)' : ''}${partial ? ' (cocok sebagian: tidak ada catatan yang memuat semua kata)' : ''}`);
 results.forEach((r, i) => {
   console.log(`\n${i + 1}. ${r.path}${r.env ? '  [' + r.env + ']' : ''}  (diubah ${day(r.modified)}${dibuat ? ', dibuat ' + day(r.created) : ''})`);
@@ -182,4 +238,10 @@ results.forEach((r, i) => {
   const files = (r.att || []).filter((a) => lib.TEXT_EXT.has(a.name.slice(a.name.lastIndexOf('.')).toLowerCase()));
   if (files.length) console.log(`   file lampiran: ${files.slice(0, 6).map((a) => a.path).join(' ; ')}`);
 });
-console.log('\nBaca: node ../APP/baca.js "<path>" --outline   lalu   --bagian "<judul>"');
+}
+if (opt.baca) {
+  const top = notes.find((n) => n.path === results[0].path) || results[0];
+  const terms = q.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+  const b = bagianTerbaik(top, terms);
+  console.log(`\n=== ${top.path} :: ${b.judul} ===\n${b.text}`);
+} else if (!opt.singkat) console.log('\nBaca: node ../APP/baca.js "<path>" --outline   lalu   --bagian "<judul>"');

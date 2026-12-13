@@ -212,4 +212,34 @@ function samarkan(teks, k) {
   return s;
 }
 
-module.exports = { muatKoneksi, pilihKoneksi, periksaQuery, pecahBatch, bersihkanSql, sel, tabel, samarkan };
+// Ringkasan per kolom dari hasil query (dipakai --profil): jauh lebih pendek dari dump baris.
+function profil(s, maks) {
+  const out = [];
+  const teks = (v) => (v instanceof Date ? v.toISOString().replace('T', ' ').replace(/\.000Z$|Z$/, '') : Buffer.isBuffer(v) ? `<biner ${v.length} B>` : String(v));
+  const pendek = (v, n = 40) => (v.length > n ? v.slice(0, n - 1) + '…' : v);
+  const ambil = (r, i, k) => (Array.isArray(r) ? r[i] : r[k]);
+  const baris = [];
+  s.kolom.forEach((k, i) => {
+    let isi = 0;
+    let min = null;
+    let max = null;
+    const hit = new Map();
+    for (const r of s.baris) {
+      const v = ambil(r, i, k);
+      if (v === null || v === undefined) continue;
+      isi++;
+      const cmp = typeof v === 'number' || typeof v === 'bigint' || v instanceof Date ? v : teks(v);
+      if (min === null || cmp < min) min = cmp;
+      if (max === null || cmp > max) max = cmp;
+      const t = teks(v);
+      if (hit.size < 10000 || hit.has(t)) hit.set(t, (hit.get(t) || 0) + 1);
+    }
+    const top = [...hit].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([v, n]) => `${pendek(v, 25)} (${n})`).join('; ');
+    baris.push([k, isi, s.baris.length - isi, hit.size >= 10000 ? '>=10000' : hit.size, min === null ? '-' : pendek(teks(min)), max === null ? '-' : pendek(teks(max)), top || '-']);
+  });
+  out.push(tabel(['kolom', 'terisi', 'NULL', 'unik', 'min', 'max', '3 terbanyak'], baris, 0));
+  out.push(`(profil dari ${s.baris.length} baris${s.terpotong ? `, dipotong di ${maks}; angka hanya untuk baris itu` : ''})`);
+  return out.join('\n');
+}
+
+module.exports = { muatKoneksi, pilihKoneksi, periksaQuery, pecahBatch, bersihkanSql, sel, tabel, samarkan, profil };

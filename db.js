@@ -12,6 +12,8 @@
 //   node ../APP/db.js skema  <nama> --view [nama]            daftar view / definisinya
 //   node ../APP/db.js skema  <nama> --fungsi [nama]          daftar fungsi / definisinya
 //   node ../APP/db.js query  <nama> "SELECT ..." [--batch] [--file x.sql] [--maks 100] [--lebar 200] [--json]
+//   node ../APP/db.js query  <nama> "SELECT ..." --profil [--maks 5000]   ringkas per kolom (terisi, NULL, unik, min, max,
+//                            3 nilai terbanyak) sebagai ganti dump baris; bawaan --maks 5000 baris dianalisis
 //   node ../APP/db.js sso-menu <nama> [kata] [--maks 100]     cari menu SSO (dbo.Menu + dbo.Application)
 //   node ../APP/db.js diff   <nama-A> <nama-B>                ringkasan beda tabel/kolom, SP, view, fungsi (A = acuan, B = pembanding)
 //   node ../APP/db.js diff   <A> <B> --struktur               hanya tabel & kolom (tanpa SP/view/fungsi)
@@ -105,7 +107,7 @@ async function main() {
   if (k.lingkungan === 'prod' && !o['izinkan-prod']) {
     gagal(`Koneksi "${k.nama}" adalah PROD. Jalankan hanya bila Rasimin memintanya, dengan menambah --izinkan-prod.`, 3);
   }
-  const maks = Math.min(Math.max(parseInt(o.maks, 10) || 100, 1), 5000);
+  const maks = Math.min(Math.max(parseInt(o.maks, 10) || (o.profil && cmd === 'query' ? 5000 : 100), 1), o.profil ? 50000 : 5000);
   const lebar = o.lebar === undefined ? 200 : Math.max(parseInt(o.lebar, 10) || 0, 0);
 
   let sqlQuery = '';
@@ -154,8 +156,11 @@ async function main() {
           const sets = await driver.query(conn, daftarSql[idx], { maks });
           if (!sets.length) console.log('(tidak ada hasil)');
           for (const s of sets) {
-            console.log(dbl.tabel(s.kolom, s.baris, lebar));
-            console.log(`(${s.baris.length} baris${s.terpotong ? `, dipotong di ${maks}; tambah --maks atau persempit query` : ''})`);
+            if (o.profil) console.log(dbl.profil(s, maks));
+            else {
+              console.log(dbl.tabel(s.kolom, s.baris, lebar));
+              console.log(`(${s.baris.length} baris${s.terpotong ? `, dipotong di ${maks}; tambah --maks atau persempit query` : ''})`);
+            }
           }
         }
       }
@@ -167,8 +172,11 @@ async function main() {
         console.log(kepala);
         if (!sets.length) console.log('(tidak ada hasil)');
         for (const s of sets) {
-          console.log(dbl.tabel(s.kolom, s.baris, lebar));
-          console.log(`(${s.baris.length} baris${s.terpotong ? `, dipotong di ${maks}; tambah --maks atau persempit query` : ''})`);
+          if (o.profil) console.log(dbl.profil(s, maks));
+          else {
+            console.log(dbl.tabel(s.kolom, s.baris, lebar));
+            console.log(`(${s.baris.length} baris${s.terpotong ? `, dipotong di ${maks}; tambah --maks atau persempit query` : ''})`);
+          }
         }
       }
     }
