@@ -133,6 +133,12 @@
     return s || 'catatan';
   }
 
+  // Label tab: nama file pilihan Rasimin (rename manual) didahulukan di atas baris pertama isi.
+  function tabLabelOf(t) {
+    if (t.customNamed && t.path) return baseNameOf(t.path);
+    return firstLineOf(t.content) || t.title || (t.path ? baseNameOf(t.path) : '') || 'Catatan baru';
+  }
+
   function baseNameOf(rel) {
     if (!rel) return '';
     return rel.split('/').pop().replace(/\.md$/i, '');
@@ -308,7 +314,7 @@
 
       const textBox = document.createElement('span');
       textBox.className = 'qc-tab-list-text';
-      const label = firstLineOf(t.content) || t.title || (t.path ? baseNameOf(t.path) : '') || 'Catatan baru';
+      const label = tabLabelOf(t);
       const nameEl = document.createElement('span');
       nameEl.className = 'qc-tab-list-name';
       nameEl.textContent = label;
@@ -351,7 +357,7 @@
       btn.role = 'tab';
       btn.className = 'qc-tab' + (t.id === activeId ? ' active' : '');
       btn.setAttribute('aria-selected', t.id === activeId ? 'true' : 'false');
-      const label = firstLineOf(t.content) || t.title || (t.path ? baseNameOf(t.path) : '') || 'Catatan baru';
+      const label = tabLabelOf(t);
       btn.title = t.path ? `${label}\n${t.path}` : label;
 
       if (t.dirty || t.localDraft !== undefined) {
@@ -399,7 +405,7 @@
     const cur = activeTab();
     if (cur) {
       el.folderLabel.textContent = cur.folder || QUICK_FOLDER;
-      const tLabel = firstLineOf(cur.content) || cur.title || 'Catatan baru';
+      const tLabel = tabLabelOf(cur);
       document.title = `${tLabel.slice(0, 40)} · Note Cepat`;
     }
 
@@ -840,6 +846,26 @@
     if (hasText(caretPara())) enter();
   }
 
+  // "Jangan tanya lagi" pada dialog deskripsi gambar: hanya untuk jendela ini (hilang saat ditutup/dimuat ulang).
+  let skipImageDesc = false;
+
+  async function askImageDesc(file) {
+    if (skipImageDesc) return '';
+    const kb = Math.max(1, Math.round(file.size / 1024));
+    const r = await AppDialog.prompt({
+      title: 'Deskripsi gambar',
+      message: `${file.name || 'Gambar dari clipboard'} · ${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}`,
+      label: 'Deskripsi (boleh dikosongkan)',
+      placeholder: 'mis. error timeout',
+      required: false,
+      confirmLabel: 'Sisipkan',
+      checkbox: 'Jangan tanya lagi di jendela ini',
+    });
+    if (!r) return null;
+    if (r.checked) skipImageDesc = true;
+    return r.value;
+  }
+
   async function uploadAndInsert(files, range) {
     const tab = activeTab();
     if (!tab || readOnly || !files.length) return;
@@ -850,15 +876,8 @@
 
     for (const file of imgs) {
       if (activeTab() !== tab) return;
-      const kb = Math.max(1, Math.round(file.size / 1024));
-      const desc = await AppDialog.prompt({
-        title: 'Deskripsi gambar',
-        message: `${file.name || 'Gambar dari clipboard'} · ${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}`,
-        label: 'Deskripsi (boleh dikosongkan)',
-        placeholder: 'mis. error timeout',
-        required: false,
-        confirmLabel: 'Sisipkan',
-      });
+      const asked = !skipImageDesc;
+      const desc = await askImageDesc(file);
       if (desc === null || activeTab() !== tab) return;
       setStatus('Mengunggah gambar...');
       try {
@@ -874,6 +893,12 @@
         await insertIntoEditor(`![${alt}](${src})`, `<img src="${escAttr(location.origin + REL_MARK + src)}" alt="${escAttr(alt)}">`, range);
         range = null;
         setStatus('Gambar disisipkan: ' + data.name);
+        if (!asked) {
+          toast('Gambar disisipkan tanpa deskripsi', {
+            label: 'Tanya deskripsi lagi',
+            onClick: () => { skipImageDesc = false; toast('Deskripsi gambar akan ditanyakan lagi'); },
+          });
+        }
       } catch (err) {
         setStatus('Gagal mengunggah gambar', 'err');
         await AppDialog.alert({ type: 'error', title: 'Gagal mengunggah gambar', message: err.message });

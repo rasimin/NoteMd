@@ -1113,6 +1113,9 @@ html:has(.dialog.is-max), html:has(.pdf-overlay.is-max) { overflow: hidden; }
 .ad-field > span { font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
 .ad-field input { height: 2.25rem; padding: 0 0.75rem; border: 1px solid hsl(var(--input)); border-radius: 9px; background: hsl(var(--background)); color: inherit; font: inherit; outline: none; }
 .ad-field input:focus { border-color: hsl(var(--ring)); box-shadow: 0 0 0 3px hsl(var(--ring) / 0.2); }
+.ad-check { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; font-size: 0.8125rem; color: hsl(var(--muted-foreground)); text-align: left; cursor: pointer; user-select: none; }
+.ad-check input { width: 1rem; height: 1rem; margin: 0; accent-color: hsl(var(--primary)); cursor: pointer; }
+.ad-check:hover { color: hsl(var(--foreground)); }
 .ad-actions { display: flex; gap: 0.5rem; margin-top: 1.125rem; }
 .ad-btn { flex: 1; height: 2.125rem; padding: 0 0.75rem; border: 0; border-radius: 9px; font-weight: 500; cursor: pointer; transition: filter 0.12s, background-color 0.12s, transform 0.08s; }
 .ad-btn:active { transform: scale(0.97); }

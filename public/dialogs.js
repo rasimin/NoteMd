@@ -2,6 +2,7 @@
 //   AppDialog.confirm({ title, message, confirmLabel, cancelLabel, destructive, type }) -> Promise<boolean>
 //   AppDialog.alert({ title, message, type, confirmLabel })                             -> Promise<void>
 //   AppDialog.prompt({ title, message, label, value, placeholder, confirmLabel })       -> Promise<string|null>
+//     + checkbox: 'label'  -> Promise<{ value, checked }|null>  (kotak centang di bawah kolom)
 //   AppDialog.form({ title, message, fields:[{name,label,value,placeholder,required}] }) -> Promise<object|null>
 // Animasi muncul bergaya sheet macOS (membesar dengan sedikit pantulan). Esc = batal, Enter = konfirmasi.
 (() => {
@@ -29,6 +30,9 @@
       const fieldHtml = fields
         .map((f, i) => `<label class="ad-field"><span>${esc(f.label || '')}</span><input name="${esc(f.name)}" type="text" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false" data-i="${i}"></label>`)
         .join('');
+      const checkHtml = o.checkbox
+        ? `<label class="ad-check"><input type="checkbox" name="ad-check"${o.checkboxChecked ? ' checked' : ''}><span>${esc(o.checkbox)}</span></label>`
+        : '';
       root.innerHTML =
         `<div class="ad-overlay"></div>` +
         `<form class="ad-panel" role="alertdialog" aria-modal="true" aria-label="${esc(o.title || '')}" novalidate>` +
@@ -36,6 +40,7 @@
         `<h2 class="ad-title">${esc(o.title || '')}</h2>` +
         (o.message ? `<p class="ad-msg">${esc(o.message)}</p>` : '') +
         (fields.length ? `<div class="ad-fields">${fieldHtml}</div>` : '') +
+        checkHtml +
         `<div class="ad-actions">` +
         (showCancel ? `<button type="button" class="ad-btn ad-btn-cancel" data-act="cancel">${esc(o.cancelLabel || 'Batal')}</button>` : '') +
         `<button type="submit" class="ad-btn ${o.destructive ? 'ad-btn-danger' : 'ad-btn-ok'}" data-act="ok">${esc(o.confirmLabel || 'OK')}</button>` +
@@ -44,7 +49,8 @@
       const prevFocus = document.activeElement;
       document.body.appendChild(root);
       const panel = root.querySelector('.ad-panel');
-      const inputs = [...root.querySelectorAll('input')];
+      const inputs = [...root.querySelectorAll('input[type="text"]')];
+      const checkEl = root.querySelector('input[name="ad-check"]');
       const okBtn = root.querySelector('[data-act="ok"]');
       const cancelBtn = root.querySelector('[data-act="cancel"]');
 
@@ -87,6 +93,7 @@
           }
           out[f.name] = v;
         }
+        if (checkEl) out._checked = checkEl.checked;
         close(out);
       });
       // Tab berputar di dalam dialog
@@ -127,7 +134,8 @@
       return open({
         title: p.title, message: p.message, confirmLabel: p.confirmLabel, cancelLabel: p.cancelLabel,
         fields: [{ name: 'value', label: p.label || '', value: p.value, placeholder: p.placeholder, required: p.required !== false }],
-      }).then((r) => (r ? r.value : null));
+        checkbox: p.checkbox, checkboxChecked: p.checkboxChecked,
+      }).then((r) => (r ? (p.checkbox ? { value: r.value, checked: !!r._checked } : r.value) : null));
     },
   };
 })();

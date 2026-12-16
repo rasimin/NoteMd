@@ -4144,8 +4144,14 @@
       } else if (/^file:/i.test(href)) {
         // Tautan absolut ke file di disk (file:///d:/.../ArcaNoe/x/y.md): cocokkan ke catatan yang ada.
         const target = notePathFromFile(href);
+        const localPath = target ? null : localPathFromFile(href);
         if (target) a.setAttribute('href', hashFor(target));
-        else a.dataset.missingHref = href;
+        else if (localPath) {
+          // File/folder di luar ArcaNoe (drive lokal): klik membuka Explorer lewat arcanoe-open://.
+          a.dataset.revealPath = localPath;
+          a.title = localPath;
+          a.classList.add('file-link');
+        } else a.dataset.missingHref = href;
       } else if (/\.md(#.*)?$/i.test(href) && !href.startsWith('/')) {
         const segs = (baseDir ? baseDir.split('/') : []).concat(href.split('#')[0].split('/'));
         const out = [];
@@ -4221,6 +4227,18 @@
       if (paths.has(cand)) return cand;
     }
     return null;
+  }
+
+  // file:///D:/Rasimin/publish/x.zip -> D:\Rasimin\publish\x.zip (hanya drive lokal; UNC \\server ditolak).
+  function localPathFromFile(href) {
+    let p;
+    try {
+      p = decodeURIComponent(href.replace(/^file:/i, '').split(/[?#]/)[0]);
+    } catch {
+      return null;
+    }
+    p = p.replace(/\//g, '\\').replace(/^\\+(?=[A-Za-z]:\\)/, '');
+    return /^[A-Za-z]:\\/.test(p) ? p : null;
   }
 
   // ---------- Mode edit (CodeMirror 6) ----------
@@ -4700,19 +4718,32 @@
     }
   }
 
+  // "Jangan tanya lagi" pada dialog deskripsi gambar: hanya untuk jendela ini (hilang saat ditutup/dimuat ulang).
+  let skipImageDesc = false;
+
+  async function askImageDesc(file) {
+    if (skipImageDesc) return '';
+    const kb = Math.max(1, Math.round(file.size / 1024));
+    const r = await AppDialog.prompt({
+      title: 'Deskripsi gambar',
+      message: `${file.name || 'Gambar dari clipboard'} · ${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}`,
+      label: 'Deskripsi (boleh dikosongkan)',
+      placeholder: 'mis. login vpn gagal',
+      required: false,
+      confirmLabel: 'Sisipkan',
+      checkbox: 'Jangan tanya lagi di jendela ini',
+    });
+    if (!r) return null;
+    if (r.checked) skipImageDesc = true;
+    return r.value;
+  }
+
   async function insertImages(files, range) {
     const state = editing;
     for (const file of files) {
       if (editing !== state) return;
-      const kb = Math.max(1, Math.round(file.size / 1024));
-      const desc = await AppDialog.prompt({
-        title: 'Deskripsi gambar',
-        message: `${file.name || 'Gambar dari clipboard'} · ${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}`,
-        label: 'Deskripsi (boleh dikosongkan)',
-        placeholder: 'mis. login vpn gagal',
-        required: false,
-        confirmLabel: 'Sisipkan',
-      });
+      const asked = !skipImageDesc;
+      const desc = await askImageDesc(file);
       if (desc === null || editing !== state) return;
       setStatus('Mengunggah gambar...');
       let data;
@@ -4736,6 +4767,14 @@
       await insertIntoEditor(state, `![${alt}](${src})`, `<img src="${escAttr(location.origin + REL_MARK + src)}" alt="${escAttr(alt)}">`, range);
       range = null; // gambar berikutnya menyusul setelah yang baru disisipkan
       setStatus('Gambar disisipkan: ' + data.name);
+      if (!asked) {
+        toast('Gambar disisipkan tanpa deskripsi', {
+          action: {
+            label: 'Tanya deskripsi lagi',
+            onClick: () => { skipImageDesc = false; toast('Deskripsi gambar akan ditanyakan lagi'); },
+          },
+        });
+      }
     }
   }
 
@@ -8214,6 +8253,20 @@
     const img = e.target instanceof Element ? e.target.closest('.prose img') : null;
     // Di editor visual, klik gambar untuk memilihnya (tombol hapus/pengaturan), bukan membuka lightbox.
     if (img && img.getAttribute('src') && !img.closest('.visual')) openLightbox(img.currentSrc || img.src, img.alt);
+
+    // Link file:/// ke file di luar ArcaNoe: buka Explorer di lokasinya (open-helper.js, sesi user).
+    const revealLink = e.target instanceof Element ? e.target.closest('a[data-reveal-path]') : null;
+    if (revealLink && !revealLink.closest('.visual') && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
+      e.preventDefault();
+      const a = document.createElement('a');
+      a.href = 'arcanoe-open://reveal?path=' + encodeURIComponent(revealLink.dataset.revealPath);
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast('Membuka Explorer... Jika tidak muncul, jalankan register-protocol.bat di folder APP.');
+      return;
+    }
 
     const fileLink = e.target instanceof Element ? e.target.closest('a[data-file-src], a[data-missing-href]') : null;
     if (!fileLink || fileLink.closest('.visual') || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
