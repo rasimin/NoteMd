@@ -7,14 +7,17 @@
 //   node ../APP/rdl.js menu   <koneksi-sso> [kata] [--semua] [--maks 100]
 //   node ../APP/rdl.js daftar <koneksi-sso> [--folder "/"] [--repid 1] [--rekursif] [--maks 200]
 //   node ../APP/rdl.js unduh  <koneksi-sso> (--menu "<nama/id>" | --path "<URIReport>") --keluar <berkas.rdl> [--repid N] [--ringkas]
+//   node ../APP/rdl.js upload <koneksi-sso> --berkas <berkas.rdl> (--menu "<nama/id>" | --path "<URIReport>") [--repid N] [--ds Nama=/Path/DS] [--timpa] --setuju-upload
 //   node ../APP/rdl.js ringkas <berkas.rdl>
 // Koneksi ke lingkungan prod wajib memakai --izinkan-prod (hanya bila Rasimin memintanya).
+// Perintah upload wajib mendapat ACC Rasimin lebih dulu (--setuju-upload).
 const fs = require('fs');
 const path = require('path');
+const readline = require('readline');
 const { spawnSync } = require('child_process');
 const dbl = require('./db-lib');
 
-const NILAI = new Set(['client', 'env', 'folder', 'repid', 'menu', 'path', 'keluar', 'maks']);
+const NILAI = new Set(['client', 'env', 'folder', 'repid', 'menu', 'path', 'keluar', 'maks', 'berkas', 'ds']);
 
 function bacaArgumen(argv) {
   const pos = [];
@@ -23,8 +26,17 @@ function bacaArgumen(argv) {
     const a = argv[i];
     if (!a.startsWith('--')) { pos.push(a); continue; }
     const k = a.slice(2);
-    if (NILAI.has(k)) o[k] = argv[++i];
-    else o[k] = true;
+    if (NILAI.has(k)) {
+      const v = argv[++i];
+      if (k === 'ds') {
+        if (!Array.isArray(o.ds)) o.ds = [];
+        o.ds.push(v);
+      } else {
+        o[k] = v;
+      }
+    } else {
+      o[k] = true;
+    }
   }
   return { pos, o };
 }
@@ -193,6 +205,7 @@ function ssrsUnduh(ssoSrv, connCfg, itemPath, outPath) {
   fs.mkdirSync(path.dirname(absOut), { recursive: true });
   const script = PS_PROXY_INIT + `
 $bytes = $rs.GetItemDefinition($env:AGY_SSRS_ITEM)
+if (-not $bytes -or $bytes.Length -eq 0) { throw "RDL tidak ditemukan atau kosong: $($env:AGY_SSRS_ITEM)" }
 [System.IO.File]::WriteAllBytes($env:AGY_SSRS_OUT, $bytes)
 (Get-Item $env:AGY_SSRS_OUT).Length
 `;
@@ -201,6 +214,89 @@ $bytes = $rs.GetItemDefinition($env:AGY_SSRS_ITEM)
     AGY_SSRS_OUT: absOut,
   }, connCfg, ssoSrv).trim();
   return { absOut, bytes: Number(out) || fs.statSync(absOut).size };
+}
+
+function ssrsInfoItem(ssoSrv, connCfg, itemPath) {
+  const script = PS_PROXY_INIT + `
+$t = $rs.GetItemType($env:AGY_SSRS_ITEM)
+Write-Output $t
+`;
+  return jalankanPs(script, { AGY_SSRS_ITEM: itemPath }, connCfg, ssoSrv).trim();
+}
+
+function ssrsUpload(ssoSrv, connCfg, itemPath, rdlFile, { timpa = false, dataSources = [] } = {}) {
+  const absIn = path.resolve(rdlFile);
+  const normPath = '/' + String(itemPath || '').replace(/^\/+/, '').replace(/\/+$/, '');
+  const idx = normPath.lastIndexOf('/');
+  const parent = idx > 0 ? normPath.slice(0, idx) : '/';
+  const name = normPath.slice(idx + 1);
+  if (!name) gagal(`Path SSRS tidak valid: ${itemPath}`, 1);
+
+  const dsPairs = dataSources.map((entry) => {
+    const eq = String(entry || '').indexOf('=');
+    if (eq <= 0) gagal(`Format --ds harus NamaDataSource=/Path/SharedDS (diterima: "${entry}").`, 1);
+    return { name: entry.slice(0, eq).trim(), ref: entry.slice(eq + 1).trim() };
+  });
+
+  const script = PS_PROXY_INIT + `
+$bytes = [System.IO.File]::ReadAllBytes($env:AGY_SSRS_IN)
+$overwrite = ($env:AGY_SSRS_TIMPA -eq '1')
+$existingType = $rs.GetItemType($env:AGY_SSRS_ITEM)
+if ($existingType -ne 'Unknown' -and -not $overwrite) {
+  throw "Item sudah ada di SSRS ($existingType): $($env:AGY_SSRS_ITEM). Tambahkan --timpa untuk menimpa."
+}
+$warnings = $null
+$item = $rs.CreateCatalogItem('Report', $env:AGY_SSRS_NAME, $env:AGY_SSRS_PARENT, $overwrite, $bytes, $null, [ref]$warnings)
+$dsSpecs = @()
+if (-not [string]::IsNullOrWhiteSpace($env:AGY_SSRS_DS_JSON)) {
+  $dsSpecs = ConvertFrom-Json $env:AGY_SSRS_DS_JSON
+}
+if ($dsSpecs -and @($dsSpecs).Count -gt 0) {
+  $ns = $rs.GetType().Namespace
+  $currentDs = $rs.GetItemDataSources($item.Path)
+  $updated = @()
+  foreach ($d in $currentDs) {
+    $match = $dsSpecs | Where-Object { $_.name -eq $d.Name } | Select-Object -First 1
+    if ($match) {
+      $dsObj = New-Object "$ns.DataSource"
+      $dsObj.Name = $d.Name
+      $refObj = New-Object "$ns.DataSourceReference"
+      $refObj.Reference = $match.ref
+      $dsObj.Item = $refObj
+      $updated += $dsObj
+    } else {
+      $updated += $d
+    }
+  }
+  $rs.SetItemDataSources($item.Path, $updated)
+}
+$warnCount = if ($warnings) { @($warnings).Count } else { 0 }
+ConvertTo-Json -InputObject ([PSCustomObject]@{
+  Path = $item.Path
+  Existed = ($existingType -ne 'Unknown')
+  Bytes = $bytes.Length
+  Warnings = $warnCount
+}) -Compress
+`;
+  const raw = jalankanPs(script, {
+    AGY_SSRS_IN: absIn,
+    AGY_SSRS_ITEM: normPath,
+    AGY_SSRS_PARENT: parent,
+    AGY_SSRS_NAME: name,
+    AGY_SSRS_TIMPA: timpa ? '1' : '0',
+    AGY_SSRS_DS_JSON: dsPairs.length ? JSON.stringify(dsPairs) : '',
+  }, connCfg, ssoSrv).trim();
+  return JSON.parse(raw);
+}
+
+function tanyaYa(pertanyaan) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(pertanyaan, (ans) => {
+      rl.close();
+      resolve(/^(y|ya|yes)$/i.test(String(ans || '').trim()));
+    });
+  });
 }
 
 function decodeXml(s) {
@@ -291,7 +387,7 @@ async function main() {
     ringkasRdl(pos[1]);
     return;
   }
-  if (!['server', 'menu', 'daftar', 'unduh'].includes(cmd)) bantuan(1);
+  if (!['server', 'menu', 'daftar', 'unduh', 'upload'].includes(cmd)) bantuan(1);
 
   const { koneksi: daftar } = dbl.muatKoneksi();
   const k = pilih(pos[1], o, daftar);
@@ -351,9 +447,11 @@ async function main() {
       return;
     }
 
-    if (cmd === 'unduh') {
-      if (!o.keluar) gagal('Wajib menentukan --keluar <berkas.rdl>.', 1);
-      if (!o.menu && !o.path) gagal('Tentukan sumber report: --menu "<MenuName/MenuId>" atau --path "<URIReport>".', 1);
+    if (cmd === 'unduh' || cmd === 'upload') {
+      const isUpload = cmd === 'upload';
+      if (!isUpload && !o.keluar) gagal('Wajib menentukan --keluar <berkas.rdl>.', 1);
+      if (isUpload && !o.berkas) gagal('Wajib menentukan --berkas <berkas.rdl>.', 1);
+      if (!o.menu && !o.path) gagal('Tentukan target report: --menu "<MenuName/MenuId>" atau --path "<URIReport>".', 1);
 
       let itemPath = o.path || '';
       let repId = o.repid ? String(o.repid) : '';
@@ -384,13 +482,46 @@ async function main() {
 
       if (!repId) repId = '1';
       const srv = ambilServerConfig(servers, repId);
-      const { absOut, bytes } = ssrsUnduh(srv, k, itemPath, o.keluar);
-      console.log(`Tersimpan: ${absOut} (${bytes} byte)`);
-      console.log(`Sumber: ${srv.url} [RepID=${repId}] -> ${itemPath}${infoMenu}`);
-      if (o.ringkas) {
-        console.log('');
-        ringkasRdl(absOut);
+      if (!isUpload) {
+        const { absOut, bytes } = ssrsUnduh(srv, k, itemPath, o.keluar);
+        console.log(`Tersimpan: ${absOut} (${bytes} byte)`);
+        console.log(`Sumber: ${srv.url} [RepID=${repId}] -> ${itemPath}${infoMenu}`);
+        if (o.ringkas) {
+          console.log('');
+          ringkasRdl(absOut);
+        }
+        return;
       }
+
+      const absIn = path.resolve(o.berkas);
+      if (!fs.existsSync(absIn)) gagal(`Berkas RDL tidak ditemukan: ${absIn}`, 1);
+      const xmlCheck = fs.readFileSync(absIn, 'utf8');
+      if (!/<Report[\s>]/i.test(xmlCheck)) gagal(`Berkas bukan XML RDL yang valid: ${absIn}`, 1);
+
+      const existingType = ssrsInfoItem(srv, k, itemPath);
+      if (existingType !== 'Unknown' && !o.timpa) {
+        gagal(`Item sudah ada di SSRS (${existingType}): ${itemPath}. Gunakan --timpa bila ingin menimpa.`, 4);
+      }
+
+      console.log(`Target upload: ${srv.url} [RepID=${repId}] -> ${itemPath}${infoMenu}`);
+      console.log(`Berkas sumber: ${absIn} (${fs.statSync(absIn).size} byte)`);
+      console.log(`Status target: ${existingType === 'Unknown' ? 'baru (belum ada)' : `menimpa (${existingType})`}`);
+      if (Array.isArray(o.ds) && o.ds.length) console.log(`DataSource rebind: ${o.ds.join(', ')}`);
+
+      if (!o['setuju-upload']) {
+        if (process.stdin.isTTY) {
+          const ok = await tanyaYa('Lanjutkan upload RDL ini ke SSRS? Ketik "ya" untuk ACC: ');
+          if (!ok) gagal('Upload dibatalkan (tidak ada ACC).', 3);
+        } else {
+          gagal('Upload RDL wajib mendapat ACC Rasimin lebih dulu (tambahkan --setuju-upload setelah disetujui).', 3);
+        }
+      }
+
+      const resUp = ssrsUpload(srv, k, itemPath, absIn, {
+        timpa: !!o.timpa,
+        dataSources: Array.isArray(o.ds) ? o.ds : [],
+      });
+      console.log(`Upload berhasil: ${resUp.Path} (${resUp.Bytes} byte, ${resUp.Existed ? 'ditimpa' : 'baru'}, warnings=${resUp.Warnings})`);
     }
   } finally {
     await driver.tutup(conn);
