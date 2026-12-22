@@ -81,6 +81,7 @@
     zoomOut: '<path d="M5 12h14"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     graph: '<circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="12" cy="13" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m7.2 7.2 3 3.8M17 6.6l-3.4 4.6M10.2 14.6l-2.6 2.8M14 14.6l2.4 2.6"/>',
+    mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
     plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
   };
   const icon = (name, cls = '') =>
@@ -1004,6 +1005,10 @@
       await renderMcpPage();
       return;
     }
+    if (currentPath === '_gmail') {
+      await renderGmailPage();
+      return;
+    }
     if (currentPath === '_bookmarks') {
       await renderBookmarksPage();
       return;
@@ -1159,6 +1164,10 @@
     }
     if (currentPath === '_mcp') {
       el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Pengaturan MCP</span>`;
+      return;
+    }
+    if (currentPath === '_gmail') {
+      el.breadcrumb.innerHTML = `<a href="#/">ArcaNoe</a><span class="sep">${icon('chevron')}</span><span class="current">Akun Gmail</span>`;
       return;
     }
     if (currentPath === '_bookmarks') {
@@ -3990,12 +3999,60 @@
     wrap.innerHTML =
       `<div class="dialog-overlay"></div><div class="dialog-content sbs" role="dialog" aria-modal="true" aria-label="Side by side">` +
       `<div class="hist-head"><div><h2>Side by side</h2><p class="muted">${esc(heading || block.dataset.lang || '')}</p></div>` +
-      `<div class="hist-head-actions"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-sbs-max></button>` +
+      `<div class="hist-head-actions"><button type="button" class="btn btn-ghost btn-sm" data-sbs-png title="Unduh gambar Before/After (PNG)">${icon('download')}<span>PNG</span></button>` +
+      `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-sbs-max></button>` +
       `<button type="button" class="btn btn-ghost btn-icon btn-sm" data-close aria-label="Tutup" title="Tutup (Esc)">${icon('close')}</button></div></div>` +
       `<div class="sbs-body"><table class="sbs-table hljs"><colgroup><col><col></colgroup>` +
       `<thead><tr><th>Sebelum</th><th>Sesudah</th></tr></thead><tbody>${rowsHtml}</tbody></table></div></div>`;
     document.body.appendChild(wrap);
     const maxBtn = $('[data-sbs-max]', wrap);
+    const pngBtn = $('[data-sbs-png]', wrap);
+    pngBtn.addEventListener('click', async () => {
+      const diffText = code.textContent || '';
+      if (!diffText.trim()) return;
+      const origHtml = pngBtn.innerHTML;
+      pngBtn.disabled = true;
+      pngBtn.innerHTML = `${icon('download')}<span>Membuat…</span>`;
+      try {
+        const noteTitle = ($('.prose h1') && $('.prose h1').textContent.trim()) || '';
+        const dark = document.documentElement.classList.contains('dark');
+        const res = await fetch('/api/diff-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-requested-with': 'ai-note' },
+          body: JSON.stringify({
+            diffText,
+            lang: block.dataset.lang || '',
+            heading,
+            title: noteTitle,
+            theme: dark ? 'dark' : 'light',
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || 'Gagal membuat PNG');
+        }
+        const blob = await res.blob();
+        const slug = (heading || block.dataset.lang || 'diff')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 48) || 'diff';
+        const fileName = `before-after-${slug}.png`;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        toast('Gambar diunduh: ' + fileName);
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Gagal membuat PNG');
+      } finally {
+        pngBtn.disabled = false;
+        pngBtn.innerHTML = origHtml;
+      }
+    });
     let isMax = store.get('sbsMax', '0') === '1';
     const applyMax = () => {
       wrap.classList.toggle('is-max', isMax);
@@ -4052,8 +4109,8 @@
         `</span></div>`;
       pre.parentNode.insertBefore(wrap, pre);
       wrap.appendChild(pre);
-      // Blok diff yang berisi baris hapus (-) dan tambah (+): tombol "Side by side" membuka popup kiri-kanan.
-      if (code && code.classList.contains('diff-code') && code.querySelector('.diff-del') && code.querySelector('.diff-add')) {
+      // Blok diff yang berisi baris hapus (-) dan/atau tambah (+): tombol "Side by side" membuka popup kiri-kanan.
+      if (code && code.classList.contains('diff-code') && code.querySelector('.diff-del, .diff-add')) {
         const sbsBtn = document.createElement('button');
         sbsBtn.type = 'button';
         sbsBtn.className = 'btn btn-ghost btn-sm';
@@ -6366,6 +6423,10 @@
   $('#menu-mcp').addEventListener('click', () => {
     location.hash = '#/_mcp';
   });
+  $('#menu-gmail').innerHTML = icon('mail') + '<span>Akun Gmail</span><small>hanya baca</small>';
+  $('#menu-gmail').addEventListener('click', () => {
+    location.hash = '#/_gmail';
+  });
   const quickNoteBtnEl = $('#quick-note-btn');
   if (quickNoteBtnEl) {
     quickNoteBtnEl.innerHTML = icon('zap');
@@ -6547,7 +6608,7 @@
   function applyAuthUi() {
     const ro = isReadOnly();
     document.body.classList.toggle('is-readonly', ro);
-    ['#new-note-btn', '#new-folder-btn', '#import-btn', '#footer-create-sep', '#footer-sys-sep', '#trash-btn', '#restart-btn', '#menu-mcp', '#menu-live', '#record-btn', '#quick-note-btn'].forEach((sel) => {
+    ['#new-note-btn', '#new-folder-btn', '#import-btn', '#footer-create-sep', '#footer-sys-sep', '#trash-btn', '#restart-btn', '#menu-mcp', '#menu-gmail', '#menu-live', '#record-btn', '#quick-note-btn'].forEach((sel) => {
       const node = $(sel);
       if (node) node.hidden = ro;
     });
@@ -6954,6 +7015,232 @@
 
     render();
     mcpRefreshTimer = setInterval(() => refreshClients(false), 10000);
+  }
+
+  // ---------- Akun Gmail (admin) ----------
+  // Koneksi Gmail API hanya baca (scope gmail.readonly): simpan client OAuth, hubungkan, tes koneksi, putuskan.
+  let gmailPollTimer = null;
+  async function renderGmailPage() {
+    document.title = 'Akun Gmail · ArcaNoe';
+    if (gmailPollTimer) clearInterval(gmailPollTimer);
+    gmailPollTimer = null;
+    el.content.innerHTML = '<div class="empty">Memuat akun Gmail…</div>';
+    let st;
+    try {
+      st = await fetchJson('/api/gmail/status');
+    } catch (err) {
+      el.content.innerHTML = `<div class="empty"><p><strong>Akun Gmail tidak bisa dibuka.</strong></p><p>${esc(err.message)}</p></div>`;
+      return;
+    }
+    let test = null; // hasil tes koneksi terakhir di halaman ini
+    let editClient = false;
+    const onServerLaptop = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+
+    const testHtml = () => {
+      if (!test) {
+        if (st.lastTest) {
+          return `<p class="muted mcp-small">Tes terakhir: ${esc(fmt(Date.parse(st.lastTest.at)))} · ${st.lastTest.ok ? 'berhasil' : 'gagal: ' + esc(st.lastTest.error || '')}</p>`;
+        }
+        return '<p class="muted mcp-small">Belum pernah dites.</p>';
+      }
+      const rows = test.steps.map((x) => `<li class="gmail-step ${x.ok ? 'is-ok' : 'is-fail'}">${x.ok ? '✓' : '✗'} ${esc(x.label)}</li>`).join('');
+      const latest = test.latest
+        ? `<div class="gmail-latest"><div class="muted mcp-small">Email terbaru (hanya header):</div><div><strong>${esc(test.latest.subject)}</strong></div><div class="muted mcp-small">${esc(test.latest.from)} · ${esc(test.latest.date)}</div></div>`
+        : '';
+      const totals = test.ok ? `<p class="muted mcp-small">${Number(test.messagesTotal || 0).toLocaleString('id-ID')} email · ${Number(test.threadsTotal || 0).toLocaleString('id-ID')} thread · ${test.ms} ms</p>` : '';
+      return `<span class="badge ${test.ok ? 'badge-default' : 'badge-destructive'}">${test.ok ? 'Koneksi OK' : 'Koneksi gagal'}</span><ul class="gmail-steps">${rows}</ul>${totals}${latest}`;
+    };
+
+    const render = () => {
+      const clientForm = !st.clientConfigured || editClient;
+      el.content.innerHTML = `
+        <div class="page-head">
+          <div class="page-head-text">
+            <h1 class="page-title">Akun Gmail</h1>
+            <p class="page-desc">Hubungkan Gmail agar email terkait isu bisa dibaca dari ArcaNoe. Izin yang diminta hanya <strong>baca</strong> (<code>gmail.readonly</code>): ArcaNoe tidak bisa mengirim, membalas, menghapus, atau mengubah email.</p>
+          </div>
+        </div>
+        <section class="mcp-sec">
+          <div class="mcp-sec-head">
+            <div>
+              <h2 class="mcp-sec-title">Status</h2>
+              <p class="muted mcp-small">${
+                st.connected
+                  ? `Terhubung sebagai <strong>${esc(st.email || '-')}</strong> sejak ${esc(fmt(Date.parse(st.connectedAt)))}.`
+                  : st.clientConfigured
+                    ? 'Client OAuth sudah diisi. Klik <em>Hubungkan Gmail</em> untuk login ke Google.'
+                    : 'Belum diatur. Isi client OAuth di bawah dulu.'
+              }</p>
+            </div>
+            <div class="mcp-row">
+              <span class="badge ${st.connected ? 'badge-default' : 'badge-outline'}">${st.connected ? 'TERHUBUNG' : 'BELUM'}</span>
+              ${st.clientConfigured ? `<button type="button" class="btn ${st.connected ? 'btn-outline' : 'btn-primary'} btn-sm" id="gm-connect">${st.connected ? 'Hubungkan ulang' : 'Hubungkan Gmail'}</button>` : ''}
+              ${st.connected ? '<button type="button" class="btn btn-ghost btn-sm btn-danger-text" id="gm-disconnect">Putuskan</button>' : ''}
+            </div>
+          </div>
+        </section>
+        ${
+          st.connected
+            ? `<section class="mcp-sec">
+          <div class="mcp-sec-head">
+            <h2 class="mcp-sec-title">Tes koneksi</h2>
+            <button type="button" class="btn btn-primary btn-sm" id="gm-test">Tes koneksi</button>
+          </div>
+          <p class="muted mcp-small">Memperbarui token, membaca profil, dan membaca header 1 email terbaru.</p>
+          <div id="gm-test-result">${testHtml()}</div>
+        </section>`
+            : ''
+        }
+        ${
+          st.clientConfigured && !st.connected
+            ? `<section class="mcp-sec">
+          <h2 class="mcp-sec-title">Login dari laptop lain?</h2>
+          <p class="muted mcp-small">${
+            onServerLaptop
+              ? 'Anda membuka ArcaNoe di laptop server, jadi setelah login Google langsung kembali ke ArcaNoe.'
+              : 'Anda membuka ArcaNoe dari laptop lain. Setelah login, Google membuka alamat <code>127.0.0.1</code> yang akan gagal dimuat di laptop ini. Itu wajar: salin URL lengkap dari address bar tab tersebut lalu tempel di sini.'
+          }</p>
+          <div class="link-pop-row">
+            <input type="text" class="link-pop-input" id="gm-paste" placeholder="http://127.0.0.1:${esc(String(location.port || ''))}/api/gmail/callback?state=…&code=…">
+            <button type="button" class="btn btn-outline btn-sm" id="gm-exchange">Selesaikan</button>
+          </div>
+        </section>`
+            : ''
+        }
+        <section class="mcp-sec">
+          <div class="mcp-sec-head">
+            <h2 class="mcp-sec-title">Client OAuth (Google Cloud)</h2>
+            ${st.clientConfigured && !editClient ? '<div class="mcp-row"><button type="button" class="btn btn-outline btn-sm" id="gm-client-edit">Ganti client</button><button type="button" class="btn btn-ghost btn-sm btn-danger-text" id="gm-client-remove">Hapus semua</button></div>' : ''}
+          </div>
+          ${st.clientConfigured ? `<p class="muted mcp-small">Client ID: <span class="mcp-mono">${esc(st.clientIdMasked)}</span></p>` : ''}
+          ${
+            clientForm
+              ? `<ol class="gmail-guide mcp-small">
+              <li>Buka <code>console.cloud.google.com</code>, buat project (mis. "ArcaNoe").</li>
+              <li><em>APIs &amp; Services → Library</em>: aktifkan <strong>Gmail API</strong>.</li>
+              <li><em>OAuth consent screen</em>: tipe External, tambahkan scope <code>${esc(st.scope)}</code>, lalu klik <strong>Publish app</strong> (status <em>In production</em>; bila tetap <em>Testing</em>, token mati tiap 7 hari).</li>
+              <li><em>Credentials → Create credentials → OAuth client ID</em>, tipe <strong>Desktop app</strong>. Unduh JSON-nya.</li>
+              <li>Buka file JSON itu dengan Notepad, salin seluruh isinya, tempel di bawah.</li>
+            </ol>
+            <textarea id="gm-client-json" class="gmail-textarea" rows="6" spellcheck="false" placeholder='{"installed":{"client_id":"….apps.googleusercontent.com","client_secret":"…", …}}'></textarea>
+            <div class="mcp-row">
+              <button type="button" class="btn btn-primary btn-sm" id="gm-client-save">Simpan client</button>
+              ${editClient ? '<button type="button" class="btn btn-ghost btn-sm" id="gm-client-cancel">Batal</button>' : ''}
+            </div>
+            <p class="muted mcp-small">Disimpan di <code>APP/gmail.json</code> (tidak masuk git, tidak dikirim ke browser).</p>`
+              : ''
+          }
+        </section>`;
+
+      const on = (id, fn) => {
+        const n = $('#' + id);
+        if (n) n.addEventListener('click', fn);
+      };
+      on('gm-connect', async () => {
+        const r = await api('/api/gmail/auth-url', {});
+        if (!r) return;
+        const w = window.open(r.url, '_blank');
+        if (!w) location.href = r.url;
+        toast('Login di tab Google yang terbuka, lalu izinkan akses baca.');
+        startPoll();
+      });
+      on('gm-disconnect', async () => {
+        const ok = await modal({
+          title: 'Putuskan Gmail?',
+          description: 'Token dicabut di Google dan dihapus dari ArcaNoe. Client OAuth tetap disimpan, jadi bisa dihubungkan lagi kapan saja.',
+          confirmLabel: 'Putuskan',
+          destructive: true,
+        });
+        if (!ok) return;
+        const r = await api('/api/gmail/disconnect', {});
+        if (!r) return;
+        st = r;
+        test = null;
+        toast(r.revoked ? 'Gmail diputus dan token dicabut' : 'Gmail diputus (token dihapus dari ArcaNoe)');
+        render();
+      });
+      on('gm-test', async () => {
+        const btn = $('#gm-test');
+        btn.disabled = true;
+        btn.textContent = 'Mengetes…';
+        const r = await api('/api/gmail/test', {});
+        if (r) {
+          test = r;
+          st = r.status;
+          toast(r.ok ? 'Koneksi Gmail OK' : 'Koneksi Gmail gagal');
+        }
+        render();
+      });
+      on('gm-exchange', async () => {
+        const v = $('#gm-paste').value.trim();
+        if (!v) return toast('Tempel URL dari address bar dulu.');
+        const r = await api('/api/gmail/exchange', { url: v });
+        if (!r) return;
+        st = r;
+        toast(`Terhubung sebagai ${r.email || 'akun Gmail'}`);
+        render();
+      });
+      on('gm-client-save', async () => {
+        const v = $('#gm-client-json').value.trim();
+        if (!v) return toast('Tempel isi file client_secret.json dulu.');
+        const r = await api('/api/gmail/client', { json: v });
+        if (!r) return;
+        st = r;
+        editClient = false;
+        toast('Client OAuth disimpan');
+        render();
+      });
+      on('gm-client-edit', () => {
+        editClient = true;
+        render();
+      });
+      on('gm-client-cancel', () => {
+        editClient = false;
+        render();
+      });
+      on('gm-client-remove', async () => {
+        const ok = await modal({
+          title: 'Hapus semua pengaturan Gmail?',
+          description: 'Token dicabut dan client OAuth dihapus dari ArcaNoe (file gmail.json dihapus). Untuk memakai lagi, client perlu ditempel ulang.',
+          confirmLabel: 'Hapus',
+          destructive: true,
+        });
+        if (!ok) return;
+        const r = await api('/api/gmail/disconnect', { removeClient: true });
+        if (!r) return;
+        st = r;
+        test = null;
+        toast('Pengaturan Gmail dihapus');
+        render();
+      });
+    };
+
+    // Setelah klik Hubungkan: cek status tiap 3 detik (maks 5 menit) agar halaman ini ikut berubah saat login selesai di tab lain.
+    function startPoll() {
+      if (gmailPollTimer) clearInterval(gmailPollTimer);
+      const until = Date.now() + 5 * 60 * 1000;
+      const was = st.connectedAt;
+      gmailPollTimer = setInterval(async () => {
+        if (currentPath !== '_gmail' || Date.now() > until) {
+          clearInterval(gmailPollTimer);
+          gmailPollTimer = null;
+          return;
+        }
+        try {
+          const fresh = await fetchJson('/api/gmail/status');
+          if (fresh.connected && fresh.connectedAt !== was) {
+            clearInterval(gmailPollTimer);
+            gmailPollTimer = null;
+            st = fresh;
+            test = null;
+            toast(`Gmail terhubung sebagai ${fresh.email || 'akun Gmail'}`);
+            render();
+          }
+        } catch {}
+      }, 3000);
+    }
+
+    render();
   }
 
   // ---------- Bookmark (favorit) ----------

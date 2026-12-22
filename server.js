@@ -7,12 +7,14 @@ const path = require('path');
 const { exec, spawn } = require('child_process');
 const { marked } = require('marked');
 const exporter = require('./exporter');
+const diffImage = require('./diff-image-lib');
 const H = require('./riwayat-lib');
 const Sys = require('./system-folder');
 const Pub = require('./publish-lib');
 const Bookmarks = require('./bookmarks-lib');
 const Rec = require('./recordings-lib');
 const Auth = require('./auth');
+const Gmail = require('./gmail');
 const { ensureHttpToken, handleMcpHttp, regenerateHttpToken, tokenFromEnv, closeAllSessions, listClients: listMcpClients } = require('./mcp/mcp-http');
 const { loadMcpConfig, saveMcpConfigPatch } = require('./mcp/mcp-core');
 ensureHttpToken();
@@ -1721,6 +1723,40 @@ function handleExportPost(req, res) {
     },
     40 * 1024 * 1024,
   );
+}
+
+// POST /api/diff-image  { diffText, lang, heading, title, theme } -> image/png
+function handleDiffImage(req, res) {
+  if (!guardMutation(req, res)) return;
+  readJsonBody(req, res, async (b) => {
+    const diffText = typeof b.diffText === 'string' ? b.diffText : '';
+    if (!diffText.trim()) return sendJson(res, 400, { error: 'Teks diff kosong' });
+    const clean = (s) => String(s || '').replace(/`/g, '').trim().slice(0, 200);
+    const title = clean(b.heading) || clean(b.title) || 'Perbandingan Kode';
+    const sub = clean(b.title) && clean(b.title) !== title ? clean(b.title) : '';
+    try {
+      const png = await diffImage.renderDiffTextToPng(diffText, {
+        lang: typeof b.lang === 'string' ? b.lang : '',
+        title,
+        subtitle: sub,
+        leftLabel: 'Sebelum',
+        rightLabel: 'Sesudah',
+        dark: b.theme === 'dark',
+      });
+      res.writeHead(200, {
+        ...SEC_HEADERS,
+        'Content-Type': 'image/png',
+        'Cache-Control': 'no-store',
+      });
+      return res.end(png);
+    } catch (err) {
+      if (err && err.code === 'NO_BROWSER') {
+        return sendJson(res, 501, { error: 'Edge atau Chrome tidak ditemukan untuk merender gambar diff.' });
+      }
+      console.error(err);
+      return sendJson(res, 500, { error: 'Gagal membuat gambar diff: ' + (err && err.message ? err.message : err) });
+    }
+  });
 }
 
 // Ekspor catatan: ?path=...&format=md|html|pdf|docx|print
@@ -3845,6 +3881,107 @@ function handleMcpAdmin(req, res, p, isGuest) {
   return sendJson(res, 404, { error: 'Tidak ditemukan' });
 }
 
+// ---------- Koneksi Gmail (hanya baca) ----------
+// Hanya admin. Bila login mati, hanya dari laptop server (sama seperti Pengaturan MCP).
+function gmailDenied(req, isGuest) {
+  if (isGuest) return 'Koneksi Gmail hanya untuk admin.';
+  if (!Auth.isEnabled() && !isLoopbackReq(req)) {
+    return 'Login ArcaNoe sedang mati, jadi koneksi Gmail hanya bisa diatur dari laptop server (localhost).';
+  }
+  return '';
+}
+
+// Client OAuth tipe "Desktop app" hanya menerima redirect loopback, jadi callback selalu ke 127.0.0.1 laptop server.
+const GMAIL_REDIRECT = `http://127.0.0.1:${PORT}/api/gmail/callback`;
+
+function gmailResultPage(res, code, ok, message, backUrl) {
+  const e = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const html = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Gmail · ArcaNoe</title>
+<style>body{font-family:system-ui,sans-serif;max-width:560px;margin:64px auto;padding:0 20px;color:#18181b}h1{font-size:20px}p{line-height:1.5}a{color:#2563eb}</style></head>
+<body><h1>${ok ? 'Gmail berhasil terhubung' : 'Gmail gagal terhubung'}</h1><p>${e(message)}</p><p><a href="${e(backUrl)}">Kembali ke ArcaNoe</a></p></body></html>`;
+  res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS });
+  res.end(html);
+}
+
+// Dipanggil Google setelah login. Tidak butuh cookie login (bisa beda host localhost/127.0.0.1); keamanan dari "state" sekali pakai.
+function handleGmailCallback(req, res, url) {
+  const back = `http://127.0.0.1:${PORT}/#/_gmail`;
+  const err = url.searchParams.get('error');
+  const state = url.searchParams.get('state') || '';
+  if (err) {
+    return gmailResultPage(res, 400, false, err === 'access_denied' ? 'Izin ditolak di halaman Google.' : `Google mengembalikan error: ${err}`, back);
+  }
+  Gmail.finishAuth(state, url.searchParams.get('code') || '')
+    .then((r) => gmailResultPage(res, 200, true, `Terhubung sebagai ${r.status.email || '(email tidak terbaca)'} dengan izin hanya baca.`, r.returnTo || back))
+    .catch((e) => gmailResultPage(res, 400, false, e.message, back));
+}
+
+function handleGmailAdmin(req, res, p, isGuest) {
+  const denied = gmailDenied(req, isGuest);
+  if (denied) return sendJson(res, 403, { error: denied });
+  if (p === '/api/gmail/status') {
+    if (req.method !== 'GET') return sendText(res, 405, 'Method Not Allowed');
+    return sendJson(res, 200, { ...Gmail.status(), redirectUri: GMAIL_REDIRECT });
+  }
+  if (req.method !== 'POST') return sendText(res, 405, 'Method Not Allowed');
+  if (!guardMutation(req, res)) return;
+  const fail = (e, code = 400) => sendJson(res, code, { error: e.message || String(e) });
+  if (p === '/api/gmail/client') {
+    return readJsonBody(req, res, (body) => {
+      try {
+        const input = typeof body.json === 'string' ? body.json : { client_id: body.clientId, client_secret: body.clientSecret };
+        return sendJson(res, 200, { ...Gmail.saveClient(input), redirectUri: GMAIL_REDIRECT });
+      } catch (e) {
+        return fail(e);
+      }
+    }, 64 * 1024);
+  }
+  if (p === '/api/gmail/auth-url') {
+    return readJsonBody(req, res, () => {
+      try {
+        const host = String(req.headers.host || '');
+        const returnTo = isAllowedHost(host) ? `http://${host}/#/_gmail` : `http://127.0.0.1:${PORT}/#/_gmail`;
+        return sendJson(res, 200, { ok: true, ...Gmail.startAuth(GMAIL_REDIRECT, returnTo) });
+      } catch (e) {
+        return fail(e);
+      }
+    });
+  }
+  // Cadangan bila login dilakukan dari laptop lain: tempel URL 127.0.0.1/... yang gagal dibuka di laptop tersebut.
+  if (p === '/api/gmail/exchange') {
+    return readJsonBody(req, res, (body) => {
+      let u;
+      try {
+        u = new URL(String(body.url || '').trim());
+      } catch {
+        return fail(new Error('Tempel URL lengkap dari address bar (diawali http://127.0.0.1).'));
+      }
+      if (u.searchParams.get('error')) return fail(new Error(`Google mengembalikan error: ${u.searchParams.get('error')}`));
+      Gmail.finishAuth(u.searchParams.get('state') || '', u.searchParams.get('code') || '')
+        .then((r) => sendJson(res, 200, { ...r.status, redirectUri: GMAIL_REDIRECT }))
+        .catch(fail);
+    });
+  }
+  if (p === '/api/gmail/test') {
+    return readJsonBody(req, res, () => {
+      Gmail.testConnection()
+        .then((r) => sendJson(res, 200, { ...r, status: { ...Gmail.status(), redirectUri: GMAIL_REDIRECT } }))
+        .catch((e) => fail(e, 500));
+    });
+  }
+  if (p === '/api/gmail/disconnect') {
+    return readJsonBody(req, res, (body) => {
+      Gmail.disconnect({ removeClient: body.removeClient === true })
+        .then((r) => {
+          console.log(`[gmail] Koneksi Gmail diputus${body.removeClient === true ? ' dan client OAuth dihapus' : ''} dari halaman Akun Gmail.`);
+          sendJson(res, 200, { ...r, redirectUri: GMAIL_REDIRECT });
+        })
+        .catch((e) => fail(e, 500));
+    });
+  }
+  return sendJson(res, 404, { error: 'Tidak ditemukan' });
+}
+
 const GUEST_BLOCKED_POST = new Set([
   '/api/publish',
   '/api/bookmark',
@@ -3897,6 +4034,8 @@ const server = http.createServer((req, res) => {
       return handlePublicShare(req, res, p, url);
     }
 
+    if (p === '/api/gmail/callback' && req.method === 'GET') return handleGmailCallback(req, res, url);
+
     // Login: bila auth.json "enabled", semua permintaan butuh sesi yang sah (kecuali halaman login).
     let reqUser = null;
     if (Auth.isEnabled()) {
@@ -3935,6 +4074,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && p === '/api/logout') return sendJson(res, 200, { ok: true }); // login dimatikan
 
     if (p.startsWith('/api/mcp/')) return handleMcpAdmin(req, res, p, isGuest);
+    if (p.startsWith('/api/gmail/')) return handleGmailAdmin(req, res, p, isGuest);
 
     if (isGuest && (req.method === 'PUT' || (req.method === 'POST' && GUEST_BLOCKED_POST.has(p)))) {
       return sendJson(res, 403, { error: 'Akun guest hanya memiliki akses baca (read-only).' });
@@ -3942,6 +4082,7 @@ const server = http.createServer((req, res) => {
 
     if (req.method === 'PUT' && p === '/api/note') return handleSave(req, res, url);
     if (req.method === 'POST' && p === '/api/export') return handleExportPost(req, res);
+    if (req.method === 'POST' && p === '/api/diff-image') return handleDiffImage(req, res);
     if (req.method === 'POST' && p === '/api/note/task') return handleToggleTask(req, res);
     if (req.method === 'POST' && p === '/api/preview') return handlePreview(req, res);
     if (req.method === 'POST' && p === '/api/create-note') return handleCreateNote(req, res);

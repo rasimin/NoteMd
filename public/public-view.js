@@ -188,8 +188,8 @@
     pre.parentNode.insertBefore(wrap, pre);
     wrap.appendChild(pre);
 
-    // Blok diff yang berisi baris hapus (-) dan tambah (+): tombol "Side by side" (sama seperti tampilan lokal).
-    if (code && code.classList.contains('diff-code') && code.querySelector('.diff-del') && code.querySelector('.diff-add')) {
+    // Blok diff yang berisi baris hapus (-) dan/atau tambah (+): tombol "Side by side" (sama seperti tampilan lokal).
+    if (code && code.classList.contains('diff-code') && code.querySelector('.diff-del, .diff-add')) {
       const sbsBtn = document.createElement('button');
       sbsBtn.type = 'button';
       sbsBtn.className = 'btn btn-ghost btn-sm';

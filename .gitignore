@@ -7,3 +7,4 @@ mcp/mcp-secret.json
 daemon/
 *.log
 *.tmp-*
+gmail.json
